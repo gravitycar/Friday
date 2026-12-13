@@ -29,3 +29,4 @@ Each decision has a stable ID (D-N), assigned once and never reused. The specs s
 | D-23 | 2026-12-13 | Jobs are folders of files in the Friday repo checkout, read live | Mike edits prompts, skills, and schedules without a code change, and git keeps the history. |
 | D-24 | 2026-12-13 | Schedules are cron lines with a time zone | One line states both the frequency and the working hours. |
 | D-25 | 2026-12-13 | Profiles, actions, and exact command lines stay in code | One wrong edit could widen what agents may do. Changes to them go through a reviewed commit. |
+| D-26 | 2026-12-13 | Guardrails attach to each Friday run, never globally | The POC's merge guard was a global plugin hook. It blocked Mike's own sessions from pushing to `main`, which was never intended. |

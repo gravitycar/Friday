@@ -36,7 +36,8 @@ Accepted risk: an agent can send code it reads to the internet, because builds n
 - **FR-7**: A job may declare exact command lines that the engine adds to a run's allow list, filled in with the task's values. Example: the reviews job adds one exact `python3 <skill>/scripts/review_diff.py --repo-path . --mr <iid>` line. Exact lines never contain a wildcard.
 - **FR-8**: Only the profile and the engine's exact lines apply to a run. Repo settings in a clone or worktree never apply: Friday never marks a folder as trusted. On Bartleby, the runner removes `quickwin`'s user settings file before each run.
 - **FR-9**: Every Mac run gets the Friday MCP server with a run binding. The binding ties every tool call to the run's task, and it expires when the run ends.
-- **FR-10**: Every run also has the merge guard hook from the POC, which refuses any command line that would merge, approve, or close an MR. It is a second layer, behind FR-2 and FR-11.
+- **FR-10**: Every run also has the merge guard hook from the POC, which refuses any command line that would merge, approve, or close an MR. It is a second layer, behind FR-2 and FR-11. The engine attaches the hook through each run's own settings file.
+- **FR-10a**: Friday's guardrails apply only to the runs Friday starts. Friday installs no global hook, plugin, or setting that changes Mike's own Claude sessions.
 
 ## Outward Actions
 - **FR-11**: These are the only outward actions. Each one names a target, and the engine refuses a request whose target is not the run's task ref, or whose action is not on the job's list:

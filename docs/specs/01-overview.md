@@ -82,6 +82,7 @@ The task model and the engine are in [02-tasks-and-engine.md](02-tasks-and-engin
 - **DO-NOT-5**: Do NOT give an agent a GitLab or Shortcut write credential — the engine holds them.
 - **DO-NOT-6**: Do NOT write a real token or secret into the repo or a document — use placeholders.
 - **DO-NOT-7**: Do NOT add a menu bar item — the window and the Dock badge are the only surfaces.
+- **DO-NOT-8**: Do NOT install a global hook, plugin, or setting that constrains Mike's own Claude sessions — Friday's guardrails are for Friday's agents only (D-26).
 
 ## Technical Context
 
