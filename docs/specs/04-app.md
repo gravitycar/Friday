@@ -42,8 +42,8 @@ As Mike, I want one window that tells me what needs me and what Friday handled, 
 - **FR-14**: The app sends no notifications other than FR-12 and FR-13.
 
 ### Settings
-- **FR-15**: A standard Settings window (Command-comma) lists each job with its enabled state, mode (`dry-run` or `live`), schedule, working hours, model, and budget per run. Mike can edit each one. Changes go to the engine and take effect on the next cycle.
-- **FR-16**: Settings also holds the run limits for the Mac and for Bartleby (02 FR-18).
+- **FR-15**: A standard Settings window (Command-comma) lists each job, and edits its settings as [06-configuration.md](06-configuration.md) FR-12 to FR-15 define.
+- **FR-16**: Settings also holds the run limits for the Mac and for Bartleby (02 FR-18), and the path of the Friday repo checkout (06 FR-6).
 
 ### Loading, error, and empty states
 - **FR-17**: While the first load is pending, each tab shows a progress indicator.

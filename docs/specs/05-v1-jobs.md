@@ -12,16 +12,16 @@ Friday v1 has four jobs: Reviews, MR Comments, Pipelines, and Rebases. Each one 
 
 ## Common Rules
 - **FR-1**: Every job starts in `dry-run`.
-- **FR-2**: Every job's working hours start as weekdays, 07:00 to 18:00 local time.
+- **FR-2**: Each job ships as a job folder ([06-configuration.md](06-configuration.md)). Its default schedule runs on weekdays only, inside 07:00 to 18:00 Pacific.
 - **FR-3**: Mike's own MRs are the open MRs that Mike authored. Draft MRs count.
-- **FR-4**: The starting values below are defaults. Mike changes them in Settings (04 FR-15).
+- **FR-4**: The starting values below are defaults. Mike changes them in the job files or in Settings.
 
-| Job | Schedule | Host | Model | Budget per run |
+| Job | Schedule (cron, Pacific) | Host | Model | Budget per run |
 |---|---|---|---|---|
-| Reviews | every 30 minutes | Mac | `opus` | $5 |
-| MR Comments | every 60 minutes | Mac, fixes on Bartleby | `opus` | $5 |
-| Pipelines | every 10 minutes | Mac | `sonnet` | $2 |
-| Rebases | daily at 08:00 Pacific | Engine, with conflicts on Bartleby | `sonnet` for conflicts | $5 |
+| Reviews | `*/30 7-17 * * 1-5` | Mac | `opus` | $5 |
+| MR Comments | `0 7-17 * * 1-5` | Mac, fixes on Bartleby | `opus` | $5 |
+| Pipelines | `*/10 7-17 * * 1-5` | Mac | `sonnet` | $2 |
+| Rebases | `0 8 * * 1-5` | Engine, with conflicts on Bartleby | `sonnet` for conflicts | $5 |
 
 ## Reviews
 Friday reviews MRs where Mike is an assigned reviewer, and posts the review in Mike's name.

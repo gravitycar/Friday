@@ -5,7 +5,7 @@
 - **Author**: Mike Andersen
 - **Created**: 2026-12-13
 - **Status**: Draft
-- **Related Specs**: [01-overview.md](01-overview.md), [03-safety.md](03-safety.md), [04-app.md](04-app.md)
+- **Related Specs**: [01-overview.md](01-overview.md), [03-safety.md](03-safety.md), [04-app.md](04-app.md), [06-configuration.md](06-configuration.md)
 
 ## Executive Summary
 This spec defines the engine: the task store, the scheduler, agent runs, limits, and the MCP server. Every unit of work is a task with a name, a status, and a history. Jobs create tasks on a schedule, agents work them, and Mike sees the result in the app.
@@ -13,15 +13,7 @@ This spec defines the engine: the task store, the scheduler, agent runs, limits,
 ## Data Model
 
 ### Jobs
-- **FR-1**: A job record holds:
-  - `key` (such as `reviews`) and a display `name`.
-  - `enabled` and `mode` (`dry-run` or `live`).
-  - The schedule: an interval in seconds, or a daily time with a time zone.
-  - Working hours: days and a start and end time, in local time.
-  - The prompt template, the permission profile (see 03), the model, and the budget per run in US dollars.
-  - The outward actions the job may request (see 03 FR-11).
-
-  Job definitions ship in the repo. Mike's changes to schedule, hours, mode, model, and budget are stored in the engine and survive a repo update.
+- **FR-1**: Each job is a folder of files in the Friday repo checkout, as [06-configuration.md](06-configuration.md) defines. The folder holds the job's settings, schedule, model, budget, mode, prompt, and skills. The job's permission profile and outward actions (see 03 FR-11) are in engine code.
 
 ### Tasks
 - **FR-2**: A task record holds:
@@ -60,7 +52,7 @@ This spec defines the engine: the task store, the scheduler, agent runs, limits,
 
 ## Scheduler
 - **FR-12**: The engine runs as one launchd service in Mike's account. It starts at login, and launchd restarts it if it exits.
-- **FR-13**: For each enabled job, the scheduler starts a cycle when the schedule is due and the time is inside the job's working hours.
+- **FR-13**: For each enabled job, the scheduler starts a cycle when the job's cron schedule is due, in the job's time zone.
 - **FR-14**: Each cycle starts with a precheck in engine code, with no agent. The precheck reads GitLab, finds what changed since the last cycle, and creates or updates tasks. A cycle that finds nothing new starts no agent.
 - **FR-15**: Mike can **Pause**, **Resume**, and **Stop** the engine from the app and from the `friday` command:
   - Pause: no new cycles or runs start. Running agents finish.

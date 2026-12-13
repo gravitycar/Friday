@@ -5,7 +5,7 @@
 - **Author**: Mike Andersen
 - **Created**: 2026-12-13
 - **Status**: Draft
-- **Related Specs**: [02-tasks-and-engine.md](02-tasks-and-engine.md), [03-safety.md](03-safety.md), [04-app.md](04-app.md), [05-v1-jobs.md](05-v1-jobs.md), [decisions.md](decisions.md)
+- **Related Specs**: [02-tasks-and-engine.md](02-tasks-and-engine.md), [03-safety.md](03-safety.md), [04-app.md](04-app.md), [05-v1-jobs.md](05-v1-jobs.md), [06-configuration.md](06-configuration.md), [decisions.md](decisions.md)
 
 ## Executive Summary
 Friday is Mike's personal assistant for routine engineering work. A background engine on Mike's MacBook runs scheduled jobs. Each job starts Claude Code agents that do the work, and a Mac app shows what Friday did and what needs Mike. Friday does as much as it can alone and brings Mike only the questions it cannot answer with confidence.
@@ -41,13 +41,13 @@ Friday has five parts:
 | App | Mac, SwiftUI | Shows tasks, sends Mike's actions to the engine |
 | MCP server | Mac, started per Claude session | Lets Claude sessions create tasks, read GitLab, and request outward actions |
 | Bartleby runner | Bartleby, as user `quickwin` | Runs agents that build and test code |
-| Job definitions | Friday repo | Prompts, playbooks, schedules, and permission profiles |
+| Job folders | Friday repo checkout | Each job's settings, schedule, prompt, skills, and playbooks, edited by Mike ([06-configuration.md](06-configuration.md)) |
 
 - The engine is the only part that holds write credentials and the only part that acts on GitLab or Shortcut.
 - The app holds no business rules. It reads state from the engine and sends every action through the engine.
 - The engine keeps running when the app is closed.
 
-The task model and the engine are in [02-tasks-and-engine.md](02-tasks-and-engine.md). Permissions, credentials, and Bartleby are in [03-safety.md](03-safety.md). The app is in [04-app.md](04-app.md). The first four jobs are in [05-v1-jobs.md](05-v1-jobs.md).
+The task model and the engine are in [02-tasks-and-engine.md](02-tasks-and-engine.md). Permissions, credentials, and Bartleby are in [03-safety.md](03-safety.md). The app is in [04-app.md](04-app.md). The first four jobs are in [05-v1-jobs.md](05-v1-jobs.md). Job configuration is in [06-configuration.md](06-configuration.md).
 
 ## Guiding Principles
 1. **Autonomy first.** Friday finishes what it can without Mike. It escalates only when an answer is not available to it with confidence.

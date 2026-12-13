@@ -26,3 +26,6 @@ Each decision has a stable ID (D-N), assigned once and never reused. The specs s
 | D-20 | 2026-12-13 | Every review uses both Codex (through `code-reviewer-metarouter`) and Claude's `/code-review` | Two different reviewers give a broader view of each MR. |
 | D-21 | 2026-12-13 | Rebase only on a conflict, including approved MRs | Every rebase starts a pipeline. An MR that is only behind still merges. Mike accepts the approval reset. |
 | D-22 | 2026-12-13 | Live tests run in the private project `mike.andersen/friday-tests`, with synthetic code | Friday's test posts and pushes notify nobody. Company code stays out of a personal namespace. |
+| D-23 | 2026-12-13 | Jobs are folders of files in the Friday repo checkout, read live | Mike edits prompts, skills, and schedules without a code change, and git keeps the history. |
+| D-24 | 2026-12-13 | Schedules are cron lines with a time zone | One line states both the frequency and the working hours. |
+| D-25 | 2026-12-13 | Profiles, actions, and exact command lines stay in code | One wrong edit could widen what agents may do. Changes to them go through a reviewed commit. |
