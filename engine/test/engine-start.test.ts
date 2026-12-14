@@ -5,11 +5,15 @@ import { afterEach, describe, it } from 'node:test';
 import { MemoryTokenStore } from '../src/credentials/tokens.js';
 import { startEngine } from '../src/engine.js';
 import { createLogger } from '../src/log.js';
+import { runFilesRoot } from '../src/paths.js';
+import { RETRY_NOTE } from '../src/queue/recovery.js';
 import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
 import { FakeClock } from './support/fake-clock.js';
+import { FakeLauncher } from './support/fake-launcher.js';
 import { FakeGitLab, fakeClient } from './support/fake-gitlab.js';
 import { makeCheckout } from './support/job-fixtures.js';
 import { WEEKDAY_MD } from './support/scheduler-rig.js';
+import { testStore } from './support/store.js';
 import { restoreRoot, tempRoot } from './support/temp-root.js';
 
 afterEach(restoreRoot);
@@ -88,6 +92,73 @@ describe('startEngine', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await handle.context.scheduler.idle();
     assert.equal(calls.count, 1);
+    await handle.stop('test');
+  });
+  it('sweeps run folders and requeues an interrupted run before the first pump', async () => {
+    const { opts } = await options();
+    const t = testStore();
+    const task = t.store.tasks.create({ job: 'reviews', ref: 'g/p!1', subject: 's', created_by: 'job' });
+    t.store.runs.start({
+      task: task.handle,
+      host: 'mac',
+      folder: '/x',
+      job_commit: 'abcdef0123',
+      job_folder_dirty: false,
+    });
+    const stray = path.join(runFilesRoot(), 'leftover-run');
+    fs.mkdirSync(stray, { recursive: true });
+    const mac = new FakeLauncher('mac');
+    const handle = await startEngine({ ...opts, store: t.store, launchers: { mac } });
+    for (let i = 0; i < 100 && mac.requests.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(fs.existsSync(stray), false);
+    assert.equal(mac.requests.length, 1);
+    assert.equal(mac.requests[0]?.isRetry, true);
+    assert.ok(handle.context.store.tasks.get(task.handle).notes.includes(RETRY_NOTE));
+    assert.equal(handle.context.controls.view().state, 'running');
+    assert.equal(handle.context.queue.running().mac, 1);
+    await handle.stop('test');
+  });
+
+  it('aborts active runs with shutdown on stop and leaves their runs open', async () => {
+    const { opts } = await options();
+    const t = testStore();
+    const task = t.store.tasks.create({ job: 'reviews', ref: 'g/p!2', subject: 's', created_by: 'job' });
+    const mac = new FakeLauncher('mac');
+    const handle = await startEngine({ ...opts, store: t.store, launchers: { mac } });
+    for (let i = 0; i < 100 && mac.requests.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(mac.requests.length, 1);
+    t.store.runs.start({
+      task: task.handle,
+      host: 'mac',
+      folder: '/x',
+      job_commit: 'abcdef0123',
+      job_folder_dirty: false,
+    });
+    await handle.stop('test');
+    assert.equal(mac.requests[0]?.signal.aborted, true);
+    assert.equal(mac.requests[0]?.signal.reason, 'shutdown');
+    const reopened = t.reopen();
+    assert.equal(reopened.runs.open().length, 1);
+    assert.equal(reopened.runs.open()[0]?.task_handle, task.handle);
+    reopened.close();
+  });
+
+  it('keeps a Mac task new and logs one error when no MCP launch command is set up', async () => {
+    const { opts, lines } = await options();
+    const t = testStore();
+    const task = t.store.tasks.create({ job: 'reviews', ref: 'g/p!3', subject: 's', created_by: 'job' });
+    const handle = await startEngine({ ...opts, store: t.store, claudeBin: '/bin/echo' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await handle.context.queue.pump();
+    await handle.context.queue.pump();
+    const reopened = t.reopen();
+    assert.equal(reopened.tasks.get(task.handle).status, 'new');
+    reopened.close();
+    const errors = lines.filter(
+      (l) => l['level'] === 'error' && /MCP server command is not set up/.test(String(l['msg'])),
+    );
+    assert.equal(errors.length, 1);
+    assert.equal(handle.context.queue.running().mac, 0);
     await handle.stop('test');
   });
 });

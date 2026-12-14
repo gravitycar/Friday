@@ -1,3 +1,4 @@
+import type { Host } from './api/contract.js';
 import { createActionGate } from './actions/gate.js';
 import type { ActionGate } from './actions/gate.js';
 import { KeychainTokenStore } from './credentials/tokens.js';
@@ -8,6 +9,14 @@ import type { GitLabClient } from './gitlab/client.js';
 import { LiveJobModeSource } from './jobs/live-mode-source.js';
 import { JobLibrary } from './jobs/library.js';
 import { createLogger } from './log.js';
+import { EngineControls } from './queue/controls.js';
+import { MacHost, resolveClaudeBin } from './queue/mac-host.js';
+import { RunQueue } from './queue/queue.js';
+import { recoverInterruptedRuns } from './queue/recovery.js';
+import type { HostLauncher } from './queue/types.js';
+import { RunBindings } from './runs/bindings.js';
+import { MacRunLauncher, sweepRunFiles } from './runs/launcher.js';
+import type { McpLaunch } from './runs/mcp-config.js';
 import type { Logger } from './log.js';
 import { CycleFailureItems } from './scheduler/failure-items.js';
 import { MikeIdentity } from './scheduler/identity.js';
@@ -37,6 +46,9 @@ export interface EngineContext {
   gate: ActionGate;
   identity: MikeIdentity;
   scheduler: Scheduler;
+  bindings: RunBindings;
+  queue: RunQueue;
+  controls: EngineControls;
 }
 
 export interface EngineOptions {
@@ -49,6 +61,9 @@ export interface EngineOptions {
   prechecks?: PrecheckTable;
   lockFile?: string;
   jobPollMs?: number;
+  claudeBin?: string | null;
+  mcpLaunch?: McpLaunch | null;
+  launchers?: Partial<Record<Host, HostLauncher>>;
 }
 
 export interface EngineHandle {
@@ -132,6 +147,40 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       log.error('work folders could not be prepared; no Mac task will run', { message: workspaceProblem });
     }
 
+    await sweepRunFiles();
+    recoverInterruptedRuns(store, log.child('recovery'));
+    const bindings = new RunBindings();
+    const claudeBin = opts.claudeBin === undefined ? resolveClaudeBin() : opts.claudeBin;
+    const mcpLaunch = opts.mcpLaunch ?? null;
+    const macProblem = (): string | null => {
+      if (workspaceProblem !== null) return workspaceProblem;
+      if (claudeBin === null) return "Claude Code was not found on the engine's PATH.";
+      if (mcpLaunch === null) return "Friday's MCP server command is not set up yet.";
+      return null;
+    };
+    const macLauncher =
+      claudeBin !== null && mcpLaunch !== null
+        ? new MacRunLauncher({
+            store,
+            folders: workspace.folders,
+            bindings,
+            log: log.child('runs'),
+            settings: () => settings.current(),
+            claudeBin,
+            mcpLaunch,
+          })
+        : null;
+    const queue = new RunQueue({
+      store,
+      jobs,
+      settings,
+      clock,
+      log: log.child('queue'),
+      launchers: opts.launchers ?? { mac: new MacHost({ launcher: macLauncher, problem: macProblem }) },
+    });
+    const controls = new EngineControls({ store, queue, clock, log: log.child('controls') });
+    queue.attachControls(controls);
+
     const gate = createActionGate({
       store,
       gitlab,
@@ -152,7 +201,12 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       clock,
       log: log.child('scheduler'),
       jobs,
+      onCycle: () => {
+        queue.wake();
+      },
     });
+    queue.start();
+    undo.push({ name: 'stop the run queue', run: () => queue.stop() });
     scheduler.start();
     undo.push({ name: 'stop the scheduler', run: () => scheduler.stop() });
 
@@ -169,6 +223,9 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       gate,
       identity,
       scheduler,
+      bindings,
+      queue,
+      controls,
     };
     log.info('engine started');
     return { context, stop: (reason = 'stop requested') => stopAll(reason) };

@@ -21,6 +21,7 @@ export interface TaskRecord {
   prompt: string;
   created_by: CreatedBy;
   approved: boolean;
+  run_host: Host | null;
   cost_usd: number;
   created_at: string;
   updated_at: string;
@@ -38,6 +39,7 @@ export interface NewTaskInput {
   prompt?: string;
   notes?: string;
   created_by: CreatedBy;
+  run_host?: Host;
   status?: 'new' | 'needs feedback';
 }
 

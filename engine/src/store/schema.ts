@@ -84,4 +84,8 @@ const MIGRATION_2 = `
 ALTER TABLE actions ADD COLUMN detail TEXT CHECK (detail IS NULL OR length(detail) <= 100200);
 `;
 
-export const MIGRATIONS: readonly string[] = [MIGRATION_1, MIGRATION_2];
+const MIGRATION_3 = `
+ALTER TABLE tasks ADD COLUMN run_host TEXT CHECK (run_host IS NULL OR run_host IN ('mac','bartleby'));
+`;
+
+export const MIGRATIONS: readonly string[] = [MIGRATION_1, MIGRATION_2, MIGRATION_3];

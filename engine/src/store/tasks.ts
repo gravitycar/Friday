@@ -1,4 +1,4 @@
-import type { CreatedBy, JobKey, TaskStatus } from '../api/contract.js';
+import type { CreatedBy, Host, JobKey, TaskStatus } from '../api/contract.js';
 import type { Logger } from '../log.js';
 import type { Db } from './db.js';
 import {
@@ -33,6 +33,7 @@ interface TaskRow {
   prompt: string;
   created_by: CreatedBy;
   approved: number;
+  run_host: Host | null;
   cost_usd: number;
   created_at: string;
   updated_at: string;
@@ -54,6 +55,7 @@ function toRecord(r: TaskRow): TaskRecord {
     prompt: r.prompt,
     created_by: r.created_by,
     approved: r.approved === 1,
+    run_host: r.run_host,
     cost_usd: r.cost_usd,
     created_at: r.created_at,
     updated_at: r.updated_at,
@@ -187,7 +189,7 @@ export class TaskStore {
       const at = this.stamp();
       const insert = this.db.prepare(
         `INSERT INTO tasks (handle, name, job, ref, parent_id, status, description, notes, prompt, created_by, approved,
-          cost_usd, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
+          run_host, cost_usd, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
       );
       let handle = newHandle();
       for (let attempt = 0; ; attempt++) {
@@ -204,6 +206,7 @@ export class TaskStore {
             prompt,
             input.created_by,
             input.created_by === 'agent' ? 0 : 1,
+            input.run_host ?? null,
             at,
             at,
           );

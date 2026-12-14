@@ -174,6 +174,48 @@ describe('task rules', () => {
     assert.equal(store.tasks.listNeedsMe().length, 0);
   });
 
+  it('stores and returns run_host, defaulting to null and leaving findings unset', () => {
+    const { store } = testStore();
+    const plain = store.tasks.create({ job: 'ad-hoc', ref: 'adhoc-1', subject: 's', created_by: 'mike' });
+    const mac = store.tasks.create({
+      job: 'ad-hoc',
+      ref: 'adhoc-2',
+      subject: 's',
+      created_by: 'mike',
+      run_host: 'mac',
+    });
+    const bart = store.tasks.create({
+      job: 'ad-hoc',
+      ref: 'adhoc-3',
+      subject: 's',
+      created_by: 'mike',
+      run_host: 'bartleby',
+    });
+    assert.equal(plain.run_host, null);
+    assert.equal(store.tasks.get(mac.handle).run_host, 'mac');
+    assert.equal(store.tasks.get(bart.handle).run_host, 'bartleby');
+    const finding = store.tasks.recordFinding({ job: 'reviews', ref: REF, subject: 's', facts: 'f' });
+    assert.equal(finding.task.run_host, null);
+    store.tasks.appendNote(bart.handle, 'n');
+    store.tasks.escalate(bart.handle, 'n');
+    assert.equal(store.tasks.get(bart.handle).run_host, 'bartleby');
+  });
+
+  it('refuses a run_host outside mac and bartleby', () => {
+    const { store } = testStore();
+    assert.throws(
+      () =>
+        store.tasks.create({
+          job: 'ad-hoc',
+          ref: 'adhoc-9',
+          subject: 's',
+          created_by: 'mike',
+          run_host: 'cloud' as never,
+        }),
+      /CHECK constraint/,
+    );
+  });
+
   it('refuses to approve a job task', () => {
     const { store } = testStore();
     const t = store.tasks.create({ job: 'rebases', ref: REF, subject: 's', created_by: 'job' });
