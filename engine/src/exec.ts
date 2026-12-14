@@ -75,6 +75,7 @@ export function startProcess(cmd: string, args: readonly string[], opts: ExecOpt
 
   const state = { ...emptyResult };
   let stopping = false;
+  let exited = false;
   let graceTimer: NodeJS.Timeout | undefined;
   let timeoutTimer: NodeJS.Timeout | undefined;
   const maxBytes = opts.maxOutputBytes ?? DEFAULT_MAX_OUTPUT;
@@ -89,7 +90,7 @@ export function startProcess(cmd: string, args: readonly string[], opts: ExecOpt
     }
   };
   const stop = (): void => {
-    if (stopping) return;
+    if (stopping || exited) return;
     stopping = true;
     killGroup('SIGTERM');
     graceTimer = setTimeout(() => killGroup('SIGKILL'), opts.killGraceMs ?? 5000);
@@ -158,11 +159,13 @@ export function startProcess(cmd: string, args: readonly string[], opts: ExecOpt
     };
 
     child.on('error', (err) => {
+      exited = true;
       state.code = 127;
       state.spawnError = err.message;
       finish();
     });
     child.on('close', (code, signal) => {
+      exited = true;
       state.signal = signal;
       state.code = code ?? 128 + (signal ? (os.constants.signals[signal] ?? 0) : 0);
       void streamsDone.then(finish);

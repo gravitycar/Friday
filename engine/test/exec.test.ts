@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { CommandFailedError, runCommand, runCommandOk, startProcess } from '../src/exec.js';
 
 const node = process.execPath;
@@ -148,6 +148,19 @@ describe('exec', () => {
     assert.doesNotThrow(() => {
       proc.stop();
     });
+  });
+
+  it('does not signal anything when stopped after the child was reaped', async () => {
+    const proc = startProcess('/bin/sh', ['-c', 'exit 0'], { killGraceMs: 10 });
+    await proc.result;
+    const kill = mock.method(process, 'kill', () => true);
+    try {
+      proc.stop();
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(kill.mock.callCount(), 0);
+    } finally {
+      kill.mock.restore();
+    }
   });
 
   it('stops from the stdout handler of a child that exits straight after writing', async () => {

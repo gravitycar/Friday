@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { parse } from 'yaml';
 import type { JobKey } from '../api/contract.js';
 import type { JobFile } from '../jobs/job-file.js';
 import { assertWorkPath, runGit } from '../workspace/git.js';
@@ -17,7 +18,6 @@ export interface JobSnapshot {
 const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024;
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const COPIED_FOLDERS = ['skills', 'playbooks'];
-const ALLOWED_TOOLS_RE = /^\s*allowed-tools\s*:/im;
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
@@ -50,9 +50,39 @@ export async function jobVersion(checkout: string, job: JobFile): Promise<{ comm
 }
 
 interface Tally {
+  ignored: ReadonlySet<string>;
   bytes: number;
   dirs: string[];
   files: string[];
+}
+
+async function ignoredFiles(checkout: string, job: JobFile): Promise<ReadonlySet<string>> {
+  let out: string;
+  try {
+    out = await runGit(
+      ['-C', checkout, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', `jobs/${job.key}`],
+      { config: { 'core.symlinks': 'true' } },
+    );
+  } catch (e) {
+    throw new JobVersionUnavailableError(checkout, e instanceof Error ? e.message : String(e));
+  }
+  return new Set(
+    out
+      .split('\0')
+      .filter((f) => f !== '')
+      .map((f) => path.resolve(checkout, f)),
+  );
+}
+
+function declaresAllowedTools(frontMatter: string, skill: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = parse(frontMatter);
+  } catch (e) {
+    throw new JobSnapshotError(`The skill ${skill} has front matter that does not parse: ${(e as Error).message}`);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+  return Object.keys(parsed).some((k) => k.trim().toLowerCase().replace(/_/g, '-') === 'allowed-tools');
 }
 
 async function copyTree(from: string, to: string, tally: Tally): Promise<void> {
@@ -61,6 +91,7 @@ async function copyTree(from: string, to: string, tally: Tally): Promise<void> {
   for (const entry of await fs.readdir(from)) {
     const source = path.join(from, entry);
     const target = path.join(to, entry);
+    if (tally.ignored.has(path.resolve(source))) continue;
     const stat = await fs.lstat(source);
     if (stat.isDirectory()) {
       await copyTree(source, target, tally);
@@ -96,7 +127,7 @@ async function readSkills(dir: string): Promise<string[]> {
       continue;
     }
     const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    if (front && ALLOWED_TOOLS_RE.test(front[1] as string))
+    if (front && declaresAllowedTools(front[1] as string, name))
       throw new JobSnapshotError(`The skill ${name} declares allowed-tools, which a job may not do.`);
     skills.push(name);
   }
@@ -108,7 +139,7 @@ export async function snapshotJob(job: JobFile, checkout: string, dir: string): 
   const { commit, dirty } = await jobVersion(checkout, job);
   await fs.mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
   await fs.mkdir(dir, { mode: 0o700 });
-  const tally: Tally = { bytes: 0, dirs: [dir], files: [] };
+  const tally: Tally = { ignored: await ignoredFiles(checkout, job), bytes: 0, dirs: [dir], files: [] };
   await fs.writeFile(path.join(dir, 'job.md'), job.text, { mode: 0o444 });
   tally.files.push(path.join(dir, 'job.md'));
   for (const name of COPIED_FOLDERS) {

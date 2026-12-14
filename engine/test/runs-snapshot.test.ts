@@ -128,6 +128,76 @@ describe('snapshotJob', () => {
     await assert.rejects(snapshotJob(job, checkout, snapDir), /allowed-tools/);
   });
 
+  it('leaves a gitignored skill out of the snapshot and keeps the folder clean', async () => {
+    const checkout = await checkoutWithSkills();
+    fs.writeFileSync(path.join(checkout, '.gitignore'), 'hidden/\n');
+    await commitAll(checkout);
+    const job = await load(checkout);
+    const hidden = path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'hidden');
+    fs.mkdirSync(hidden, { recursive: true });
+    fs.writeFileSync(path.join(hidden, 'SKILL.md'), SKILL);
+    const snap = await snapshotJob(job, checkout, snapDir);
+    assert.equal(fs.existsSync(path.join(snapDir, 'skills', 'hidden', 'SKILL.md')), false);
+    assert.deepEqual(snap.skills, ['x']);
+    assert.equal(snap.dirty, false);
+  });
+
+  it('copies a non-ignored untracked skill and marks the run dirty', async () => {
+    const checkout = await checkoutWithSkills();
+    fs.writeFileSync(path.join(checkout, '.gitignore'), 'hidden/\n');
+    await commitAll(checkout);
+    const job = await load(checkout);
+    const fresh = path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'fresh');
+    fs.mkdirSync(fresh, { recursive: true });
+    fs.writeFileSync(path.join(fresh, 'SKILL.md'), SKILL);
+    const snap = await snapshotJob(job, checkout, snapDir);
+    assert.equal(fs.existsSync(path.join(snapDir, 'skills', 'fresh', 'SKILL.md')), true);
+    assert.deepEqual([...snap.skills].sort(), ['fresh', 'x']);
+    assert.equal(snap.dirty, true);
+  });
+
+  for (const key of ['allowed_tools', 'Allowed-Tools', ' allowed-tools']) {
+    it(`refuses a skill that spells the key ${JSON.stringify(key)}`, async () => {
+      const checkout = await checkoutWithSkills();
+      const job = await load(checkout);
+      fs.writeFileSync(
+        path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+        `---\nname: x\n"${key}": Bash\n---\nbody\n`,
+      );
+      await assert.rejects(snapshotJob(job, checkout, snapDir), /allowed-tools/);
+    });
+  }
+
+  it('refuses a skill that quotes the allowed-tools key', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\nname: x\n"allowed-tools": Bash(*)\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), /allowed-tools/);
+  });
+
+  it('refuses a skill with flow-style front matter that declares allowed-tools', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\n{name: x, allowed-tools: Bash}\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), /allowed-tools/);
+  });
+
+  it('refuses a skill whose front matter does not parse', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\nname: [unclosed\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
+  });
+
   it('refuses a skill folder with an invalid name', async () => {
     const checkout = await makeJobCheckout();
     const job = await load(checkout);
