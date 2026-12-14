@@ -1,0 +1,177 @@
+import { createActionGate } from './actions/gate.js';
+import type { ActionGate } from './actions/gate.js';
+import { KeychainTokenStore } from './credentials/tokens.js';
+import type { TokenStore } from './credentials/tokens.js';
+import { acquireEngineLock } from './engine-lock.js';
+import { createGitLabClient } from './gitlab/client.js';
+import type { GitLabClient } from './gitlab/client.js';
+import { LiveJobModeSource } from './jobs/live-mode-source.js';
+import { JobLibrary } from './jobs/library.js';
+import { createLogger } from './log.js';
+import type { Logger } from './log.js';
+import { CycleFailureItems } from './scheduler/failure-items.js';
+import { MikeIdentity } from './scheduler/identity.js';
+import { PRECHECKS } from './scheduler/prechecks.js';
+import { Scheduler } from './scheduler/scheduler.js';
+import { repeat, systemClock } from './scheduler/clock.js';
+import type { Clock, PrecheckTable } from './scheduler/types.js';
+import { EngineSettingsCache } from './settings-cache.js';
+import type { EngineSettingsFile } from './settings/engine-settings.js';
+import { openStore } from './store/index.js';
+import type { Store } from './store/index.js';
+import { createWorkspace } from './workspace/index.js';
+import type { Workspace } from './workspace/index.js';
+
+export const SWEEP_INTERVAL_MS = 60 * 60_000;
+
+export interface EngineContext {
+  log: Logger;
+  clock: Clock;
+  store: Store;
+  tokens: TokenStore;
+  gitlab: GitLabClient;
+  settings: EngineSettingsCache;
+  jobs: JobLibrary;
+  workspace: Workspace;
+  workspaceProblem: string | null;
+  gate: ActionGate;
+  identity: MikeIdentity;
+  scheduler: Scheduler;
+}
+
+export interface EngineOptions {
+  log?: Logger;
+  clock?: Clock;
+  store?: Store;
+  tokens?: TokenStore;
+  gitlab?: GitLabClient;
+  settingsLoader?: () => Promise<EngineSettingsFile>;
+  prechecks?: PrecheckTable;
+  lockFile?: string;
+  jobPollMs?: number;
+}
+
+export interface EngineHandle {
+  context: EngineContext;
+  stop(reason?: string): Promise<void>;
+}
+
+type Step = () => void | Promise<void>;
+
+export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandle> {
+  const lock = acquireEngineLock(opts.lockFile);
+  const undo: { name: string; run: Step }[] = [{ name: 'release the engine lock', run: () => lock.release() }];
+  const stopController = new AbortController();
+  const log = opts.log ?? createLogger({ name: 'engine' });
+  let stopping: Promise<void> | null = null;
+  const stopAll = (reason: string): Promise<void> => {
+    stopping ??= (async () => {
+      log.info('engine stopping', { reason });
+      stopController.abort(new Error('shutdown'));
+      for (const step of [...undo].reverse()) {
+        try {
+          await step.run();
+        } catch (err) {
+          log.error('engine shutdown step failed', { step: step.name, error: err });
+        }
+      }
+    })();
+    return stopping;
+  };
+  try {
+    if (opts.log === undefined) undo.push({ name: 'close the log', run: () => log.close() });
+    log.info('engine starting', { pid: process.pid });
+    const clock = opts.clock ?? systemClock;
+    const store = opts.store ?? openStore();
+    undo.push({ name: 'close the store', run: () => store.close() });
+    const tokens = opts.tokens ?? new KeychainTokenStore();
+    const gitlab = opts.gitlab ?? createGitLabClient({ tokens, logger: log.child('gitlab') });
+    const settings = new EngineSettingsCache({ load: opts.settingsLoader, log: log.child('settings') });
+    await settings.refresh();
+
+    const jobs = new JobLibrary({
+      store,
+      log: log.child('jobs'),
+      pollMs: opts.jobPollMs,
+      ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
+    });
+    await jobs.start();
+    undo.push({ name: 'stop the job library', run: () => jobs.stop() });
+
+    const workspace = createWorkspace({
+      settings: () => settings.current(),
+      tokens,
+      gitlab: gitlab.reader(),
+      logger: log.child('workspace'),
+    });
+    let workspaceProblem: string | null = null;
+    let sweeping: Promise<void> | null = null;
+    try {
+      await workspace.folders.init();
+      const sweep = async (): Promise<void> => {
+        try {
+          const report = await workspace.folders.sweep((handle) => {
+            const task = store.tasks.find(handle);
+            return task === undefined ? undefined : { closedAt: task.closed_at };
+          });
+          log.info('work folder sweep finished', {
+            removed: report.removed.length,
+            kept: report.kept.length,
+            failed: report.failed.length,
+          });
+        } catch (err) {
+          log.error('work folder sweep failed', { error: err });
+        }
+      };
+      sweeping = repeat(clock, SWEEP_INTERVAL_MS, sweep, stopController.signal);
+      undo.push({ name: 'stop the work folder sweep', run: () => sweeping ?? undefined });
+    } catch (err) {
+      workspaceProblem = err instanceof Error ? err.message : String(err);
+      log.error('work folders could not be prepared; no Mac task will run', { message: workspaceProblem });
+    }
+
+    const gate = createActionGate({
+      store,
+      gitlab,
+      modes: new LiveJobModeSource(jobs),
+      log: log.child('actions'),
+      ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
+    });
+    const identity = new MikeIdentity(gitlab.reader(), log.child('identity'));
+    const failures = new CycleFailureItems(store, log.child('failures'));
+    const scheduler = new Scheduler({
+      store,
+      gitlab: gitlab.reader(),
+      gate,
+      identity,
+      settings,
+      prechecks: opts.prechecks ?? PRECHECKS,
+      failures,
+      clock,
+      log: log.child('scheduler'),
+      jobs,
+    });
+    scheduler.start();
+    undo.push({ name: 'stop the scheduler', run: () => scheduler.stop() });
+
+    const context: EngineContext = {
+      log,
+      clock,
+      store,
+      tokens,
+      gitlab,
+      settings,
+      jobs,
+      workspace,
+      workspaceProblem,
+      gate,
+      identity,
+      scheduler,
+    };
+    log.info('engine started');
+    return { context, stop: (reason = 'stop requested') => stopAll(reason) };
+  } catch (err) {
+    await stopAll('start-up failed');
+    throw err;
+  }
+}

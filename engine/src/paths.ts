@@ -53,6 +53,10 @@ export function engineSettingsPath(): string {
   return path.join(appSupportDir(), 'settings.json');
 }
 
+export function engineLockPath(): string {
+  return path.join(appSupportDir(), 'engine.lock');
+}
+
 export function apiSocketPath(): string {
   const socket = path.join(appSupportDir(), 'engine.sock');
   const length = Buffer.byteLength(socket);
