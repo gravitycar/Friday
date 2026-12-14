@@ -122,6 +122,10 @@ export class EngineClient {
       }
     };
     const abort = (error: Error): void => {
+      if (this.socket !== socket) {
+        socket.destroy();
+        return;
+      }
       const pending = this.pending;
       this.pending = undefined;
       this.socket = undefined;

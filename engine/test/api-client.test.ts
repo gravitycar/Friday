@@ -76,6 +76,44 @@ describe('engine client', () => {
     await assert.rejects(callEngine('engine.status', {}, { timeoutMs: 200 }), EngineUnreachableError);
   });
 
+  it('recovers on the next call after a call times out', { timeout: 5000 }, async () => {
+    const socket = socketInTempRoot();
+    const status = loadFixtures().find((f) => f.file.endsWith('engine.status/running.json'));
+    assert.ok(status);
+    const sockets = new Set<net.Socket>();
+    let connections = 0;
+    const server = net.createServer((conn) => {
+      connections += 1;
+      const silent = connections === 1;
+      sockets.add(conn);
+      conn.on('close', () => sockets.delete(conn));
+      conn.on('error', () => undefined);
+      const decoder = new LineDecoder();
+      conn.on('data', (chunk: Buffer) =>
+        decoder.push(chunk).forEach((line) => {
+          if (silent) return;
+          const { rid } = JSON.parse(line) as { rid: string };
+          conn.write(encodeMessage({ ...status.response, rid }));
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(socket, () => resolve()));
+    const client = new EngineClient({ timeoutMs: 100 });
+    try {
+      const first = client.call('engine.status', {});
+      const second = client.call('engine.status', {});
+      await assert.rejects(first, EngineUnreachableError);
+      assert.equal((await second).api_version, 1);
+      await client.close();
+      const deadline = Date.now() + 1000;
+      while (sockets.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+      assert.equal(sockets.size, 0);
+    } finally {
+      sockets.forEach((conn) => conn.destroy());
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  });
+
   it('refuses an answer carrying another rid', async () => {
     const socket = socketInTempRoot();
     const status = loadFixtures().find((f) => f.file.endsWith('engine.status/running.json'));
