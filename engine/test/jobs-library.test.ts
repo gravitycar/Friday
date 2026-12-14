@@ -4,6 +4,8 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { EngineSettingsError } from '../src/jobs/errors.js';
 import type { JobFolderScan } from '../src/jobs/job-file.js';
 import { scanJobFolders } from '../src/jobs/job-file.js';
+import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
+import { makeCheckout } from './support/job-fixtures.js';
 import { DEFAULT_POLL_MS } from '../src/jobs/library.js';
 import { JOB_KEYS } from '../src/jobs/registry.js';
 import { REVIEWS_JOB_MD } from './support/job-fixtures.js';
@@ -223,6 +225,20 @@ describe('JobLibrary state machine', () => {
     assert.equal(scans, 1);
     assert.equal(status.job?.settings.mode, 'live');
     assert.equal(rig.library.job('reviews')?.settings.mode, 'live');
+  });
+
+  it('follows a checkout switch to a clone holding the same job file', async () => {
+    const other = await makeCheckout({ [MD]: REVIEWS_JOB_MD });
+    let checkout = '';
+    const rig = await libraryRig(undefined, {
+      settings: () => Promise.resolve({ ...DEFAULT_ENGINE_SETTINGS, checkout_path: checkout }),
+    });
+    checkout = rig.checkout;
+    await rig.library.refresh();
+    assert.ok(rig.library.job('reviews')?.folder.startsWith(rig.checkout));
+    checkout = other;
+    await rig.library.refresh();
+    assert.ok(rig.library.job('reviews')?.folder.startsWith(other));
   });
 
   it('does not touch unknown folders on a single-job reload', async () => {

@@ -198,7 +198,7 @@ export class JobLibrary {
   private apply(key: JobKey, result: JobLoadResult): void {
     const s = this.entry(key);
     if (result.ok) {
-      const signature = `ok:${createHash('sha256').update(result.job.text).digest('hex')}`;
+      const signature = `ok:${result.job.file}:${createHash('sha256').update(result.job.text).digest('hex')}`;
       if (signature === s.signature) return;
       this.errorItems.resolve(key);
       this.log.info('job reloaded', { job: key, file: result.job.relFile });
