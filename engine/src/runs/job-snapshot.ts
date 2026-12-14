@@ -74,15 +74,33 @@ async function ignoredFiles(checkout: string, job: JobFile): Promise<ReadonlySet
   );
 }
 
-function declaresAllowedTools(frontMatter: string, skill: string): boolean {
+function refuseSkill(skill: string, why: string): never {
+  throw new JobSnapshotError(`The skill ${skill} ${why}, which a job may not do.`);
+}
+
+function checkSkillFrontMatter(text: string, skill: string): void {
+  const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  if (!body.startsWith('---')) return;
+  const lines = body.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+  if (!/^---[ \t]*$/.test(lines[0] as string) || !body.includes('\n'))
+    refuseSkill(skill, 'has front matter that does not open cleanly');
+  const close = lines.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
+  if (close === -1) refuseSkill(skill, 'has front matter that is never closed');
+  const front = lines.slice(1, close).join('\n');
+  if (/allowed[-_\s]*tools/i.test(front)) refuseSkill(skill, 'declares allowed-tools');
+  if (/^\s*["']?<<["']?\s*:/m.test(front)) refuseSkill(skill, 'uses a YAML merge key in its front matter');
   let parsed: unknown;
   try {
-    parsed = parse(frontMatter);
+    parsed = parse(front, { merge: true });
   } catch (e) {
-    throw new JobSnapshotError(`The skill ${skill} has front matter that does not parse: ${(e as Error).message}`);
+    refuseSkill(skill, `has front matter that does not parse (${(e as Error).message.split('\n')[0]})`);
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
-  return Object.keys(parsed).some((k) => k.trim().toLowerCase().replace(/_/g, '-') === 'allowed-tools');
+  if (parsed === null || parsed === undefined) return;
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) refuseSkill(skill, 'has front matter that is not a mapping');
+  for (const key of Object.keys(parsed)) {
+    const norm = key.trim().toLowerCase().replace(/_/g, '-');
+    if (norm === 'allowed-tools' || norm === '<<') refuseSkill(skill, 'declares allowed-tools');
+  }
 }
 
 async function copyTree(from: string, to: string, tally: Tally): Promise<void> {
@@ -126,9 +144,7 @@ async function readSkills(dir: string): Promise<string[]> {
     } catch {
       continue;
     }
-    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    if (front && declaresAllowedTools(front[1] as string, name))
-      throw new JobSnapshotError(`The skill ${name} declares allowed-tools, which a job may not do.`);
+    checkSkillFrontMatter(text, name);
     skills.push(name);
   }
   return skills.sort();

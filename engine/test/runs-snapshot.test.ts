@@ -198,6 +198,73 @@ describe('snapshotJob', () => {
     await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
   });
 
+  it('refuses a skill declaring allowed-tools with a byte order mark before the opening line', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '\uFEFF---\nname: x\nallowed-tools: Bash\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
+  });
+
+  it('refuses a skill declaring allowed-tools with trailing spaces on the opening line', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '--- \nname: x\nallowed-tools: Bash\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
+  });
+
+  it('refuses a skill declaring allowed-tools with a merge key', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\nb: &b {allowed-tools: Bash}\n<<: *b\nname: x\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
+  });
+
+  it('refuses a skill declaring allowed-tools with CRLF line endings', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\r\nname: x\r\nallowed-tools: Bash\r\n---\r\nbody\r\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
+  });
+
+  it('refuses a skill declaring allowed-tools with front matter that is never closed', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'), '---\nname: x\nbody\n');
+    await assert.rejects(snapshotJob(job, checkout, snapDir), JobSnapshotError);
+  });
+
+  it('accepts a skill with CRLF front matter and no allowed-tools', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\r\nname: x\r\ndescription: fine\r\n---\r\nbody\r\n',
+    );
+    assert.deepEqual((await snapshotJob(job, checkout, snapDir)).skills, ['x']);
+  });
+
+  it('accepts a skill that mentions allowed tools only in its body', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\nname: x\ndescription: fine\n---\nThis skill explains allowed tools and allowed-tools: Bash.\n---\n<<: x\n',
+    );
+    assert.deepEqual((await snapshotJob(job, checkout, snapDir)).skills, ['x']);
+  });
+
   it('refuses a skill folder with an invalid name', async () => {
     const checkout = await makeJobCheckout();
     const job = await load(checkout);
