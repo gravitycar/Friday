@@ -83,6 +83,9 @@ export function parseRequest(line: string): ApiRequest {
   if (!(METHODS as string[]).includes(method)) {
     throw new ContractViolation('unknown_method', rid, null, `No such method: ${method}.`);
   }
+  if (parsed['binding'] !== undefined && !method.startsWith('mcp.')) {
+    throw new ContractViolation('bad_request', rid, '/binding', '/binding is not allowed');
+  }
   const params = validator(METHOD_DEFS[method as MethodName].params);
   if (!params(parsed['params'])) {
     throw violation('bad_request', rid, params);

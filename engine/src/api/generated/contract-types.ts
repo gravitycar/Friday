@@ -80,7 +80,7 @@ export type ErrorCode = ("bad_request" | "unsupported_version" | "unknown_method
  * This interface was referenced by `ApiContract`'s JSON-Schema
  * via the `definition` "MethodName".
  */
-export type MethodName = ("engine.status" | "engine.pause" | "engine.resume" | "engine.stop" | "tasks.needsMe" | "tasks.handled" | "tasks.get" | "tasks.done" | "tasks.dismiss" | "tasks.approve" | "tasks.resumeCommand" | "jobs.list" | "jobs.checkField" | "jobs.setField" | "settings.get" | "settings.set")
+export type MethodName = ("engine.status" | "engine.pause" | "engine.resume" | "engine.stop" | "tasks.needsMe" | "tasks.handled" | "tasks.get" | "tasks.done" | "tasks.dismiss" | "tasks.approve" | "tasks.resumeCommand" | "jobs.list" | "jobs.checkField" | "jobs.setField" | "settings.get" | "settings.set" | "mcp.session" | "mcp.createTask" | "mcp.listTasks" | "mcp.getTask" | "mcp.addNote" | "mcp.finishTask" | "mcp.gitlabRead" | "mcp.action")
 /**
  * Exactly the six editable job fields. There is no profile, action or command-line field.
  * 
@@ -123,6 +123,13 @@ value: number
 field: "checkout_path"
 value: string
 })
+/**
+ * A Friday run's pass, issued by the engine for one Mac run and valid until that run ends. Only the MCP server of that run sends it.
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "RunBindingToken".
+ */
+export type RunBindingToken = string
 /**
  * This interface was referenced by `ApiContract`'s JSON-Schema
  * via the `definition` "ApiRequest".
@@ -207,7 +214,67 @@ v: 1
 rid: string
 method: "settings.set"
 params: EngineSettingChange
+} | {
+v: 1
+rid: string
+method: "mcp.session"
+params: EmptyParams
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.createTask"
+params: McpCreateTaskParams
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.listTasks"
+params: McpListTasksParams
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.getTask"
+params: McpTaskName
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.addNote"
+params: McpAddNoteParams
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.finishTask"
+params: McpFinishTaskParams
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.gitlabRead"
+params: McpGitLabReadParams
+binding?: RunBindingToken
+} | {
+v: 1
+rid: string
+method: "mcp.action"
+params: McpActionParams
+binding?: RunBindingToken
 })
+/**
+ * A task status, or open (every task not closed), or needs me (the tasks in Friday Needs Me).
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpTaskStatusFilter".
+ */
+export type McpTaskStatusFilter = ("new" | "in progress" | "needs feedback" | "done-auto" | "done" | "cancelled" | "open" | "needs me")
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpGitLabAction".
+ */
+export type McpGitLabAction = ("reply_to_thread" | "resolve_thread" | "award_emoji" | "post_review_note" | "post_mr_comment" | "retry_job" | "rebase_mr")
 /**
  * This interface was referenced by `ApiContract`'s JSON-Schema
  * via the `definition` "ApiResponse".
@@ -232,7 +299,7 @@ error: ApiError
 export type ApiMessage = (ApiRequest | ApiResponse)
 
 /**
- * Friday engine API. Transport: Unix domain socket, UTF-8 newline-delimited JSON, one object per line, at most 4 MiB per message, one response per request in order. Every message carries "v": 1. Keys are snake_case. Timestamps are UTC ISO-8601 with milliseconds. Tasks are addressed only by opaque handle; no property is named id. Results are computed by the engine: the app displays lists, buttons, controls, editable fields and next runs as given and never reorders, filters or derives them. Per-method result types: engine.status -> EngineStatus; engine.pause -> EngineStatus; engine.resume -> EngineStatus; engine.stop -> EngineStatus; tasks.needsMe -> TaskList; tasks.handled -> HandledList; tasks.get -> TaskDetail; tasks.done -> TaskRow; tasks.dismiss -> TaskRow; tasks.approve -> TaskRow; tasks.resumeCommand -> ResumeCommand; jobs.list -> JobList; jobs.checkField -> NextRuns; jobs.setField -> JobView; settings.get -> EngineSettings; settings.set -> EngineSettings.
+ * Friday engine API. Transport: Unix domain socket, UTF-8 newline-delimited JSON, one object per line, at most 4 MiB per message, one response per request in order. Every message carries "v": 1. Keys are snake_case. Timestamps are UTC ISO-8601 with milliseconds. Tasks are addressed only by opaque handle; no property is named id. Results are computed by the engine: the app displays lists, buttons, controls, editable fields and next runs as given and never reorders, filters or derives them. Per-method result types: engine.status -> EngineStatus; engine.pause -> EngineStatus; engine.resume -> EngineStatus; engine.stop -> EngineStatus; tasks.needsMe -> TaskList; tasks.handled -> HandledList; tasks.get -> TaskDetail; tasks.done -> TaskRow; tasks.dismiss -> TaskRow; tasks.approve -> TaskRow; tasks.resumeCommand -> ResumeCommand; jobs.list -> JobList; jobs.checkField -> NextRuns; jobs.setField -> JobView; settings.get -> EngineSettings; settings.set -> EngineSettings; mcp.session -> McpSession; mcp.createTask -> McpTask; mcp.listTasks -> McpTaskList; mcp.getTask -> McpTaskDetail; mcp.addNote -> McpTask; mcp.finishTask -> McpFinishResult; mcp.gitlabRead -> McpGitLabRead; mcp.action -> McpActionOutcome. The mcp. methods serve the MCP server only: a request to one may carry a binding, the pass of one Mac run, and no other method accepts it. Their tasks are addressed by name, and task results carry no handle.
  */
 export interface ApiContract {
 
@@ -504,4 +571,173 @@ method: string
 params: {
 
 }
+binding?: RunBindingToken
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpCreateTaskParams".
+ */
+export interface McpCreateTaskParams {
+subject: string
+ref: string
+description?: string
+prompt: string
+host?: Host
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpListTasksParams".
+ */
+export interface McpListTasksParams {
+status?: McpTaskStatusFilter
+search?: string
+limit?: number
+}
+/**
+ * The name of a task. A bound run may leave it out to mean its own task.
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpTaskName".
+ */
+export interface McpTaskName {
+task?: string
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpAddNoteParams".
+ */
+export interface McpAddNoteParams {
+task?: string
+text: string
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpFinishTaskParams".
+ */
+export interface McpFinishTaskParams {
+task?: string
+status: ("done-auto" | "done" | "needs feedback")
+notes: string
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpGitLabReadParams".
+ */
+export interface McpGitLabReadParams {
+path: string
+query?: {
+[k: string]: (string | number | boolean) | undefined
+}
+all_pages?: boolean
+max_pages?: number
+as_text?: boolean
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpActionParams".
+ */
+export interface McpActionParams {
+action: McpGitLabAction
+request: {
+[k: string]: unknown | undefined
+}
+}
+/**
+ * A task as the MCP server shows it. Tasks are named, never numbered: there is no handle.
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpTask".
+ */
+export interface McpTask {
+name: string
+job: JobKey
+ref: string
+ref_url: (string | null)
+status: TaskStatus
+created_by: CreatedBy
+awaiting_approval: boolean
+updated_at: Timestamp
+cost_usd: number
+notes_first_line: string
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpTaskLink".
+ */
+export interface McpTaskLink {
+name: string
+status: TaskStatus
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpTaskDetail".
+ */
+export interface McpTaskDetail {
+task: McpTask
+description: string
+notes: string
+parent: (McpTaskLink | null)
+children: McpTaskLink[]
+/**
+ * Oldest first.
+ */
+runs: RunSummary[]
+/**
+ * Oldest first.
+ */
+outward_actions: ActionRecord[]
+}
+/**
+ * Newest first.
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpTaskList".
+ */
+export interface McpTaskList {
+tasks: McpTask[]
+more: boolean
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpSession".
+ */
+export interface McpSession {
+bound: boolean
+task: (string | null)
+job: (JobKey | null)
+mode: (JobMode | null)
+actions: McpGitLabAction[]
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpFinishResult".
+ */
+export interface McpFinishResult {
+task: McpTask
+waiting_for_children: boolean
+}
+/**
+ * data holds GitLab's own answer, with GitLab's own ids.
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpGitLabRead".
+ */
+export interface McpGitLabRead {
+data: unknown
+truncated: boolean
+}
+/**
+ * detail holds GitLab's own ids.
+ * 
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpActionOutcome".
+ */
+export interface McpActionOutcome {
+action: OutwardAction
+result: ActionResult
+target: string
+reason: (string | null)
+detail: ({
+[k: string]: (string | number | boolean) | undefined
+} | null)
 }

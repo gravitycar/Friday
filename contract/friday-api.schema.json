@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ApiMessage",
-  "description": "Friday engine API. Transport: Unix domain socket, UTF-8 newline-delimited JSON, one object per line, at most 4 MiB per message, one response per request in order. Every message carries \"v\": 1. Keys are snake_case. Timestamps are UTC ISO-8601 with milliseconds. Tasks are addressed only by opaque handle; no property is named id. Results are computed by the engine: the app displays lists, buttons, controls, editable fields and next runs as given and never reorders, filters or derives them. Per-method result types: engine.status -> EngineStatus; engine.pause -> EngineStatus; engine.resume -> EngineStatus; engine.stop -> EngineStatus; tasks.needsMe -> TaskList; tasks.handled -> HandledList; tasks.get -> TaskDetail; tasks.done -> TaskRow; tasks.dismiss -> TaskRow; tasks.approve -> TaskRow; tasks.resumeCommand -> ResumeCommand; jobs.list -> JobList; jobs.checkField -> NextRuns; jobs.setField -> JobView; settings.get -> EngineSettings; settings.set -> EngineSettings.",
+  "description": "Friday engine API. Transport: Unix domain socket, UTF-8 newline-delimited JSON, one object per line, at most 4 MiB per message, one response per request in order. Every message carries \"v\": 1. Keys are snake_case. Timestamps are UTC ISO-8601 with milliseconds. Tasks are addressed only by opaque handle; no property is named id. Results are computed by the engine: the app displays lists, buttons, controls, editable fields and next runs as given and never reorders, filters or derives them. Per-method result types: engine.status -> EngineStatus; engine.pause -> EngineStatus; engine.resume -> EngineStatus; engine.stop -> EngineStatus; tasks.needsMe -> TaskList; tasks.handled -> HandledList; tasks.get -> TaskDetail; tasks.done -> TaskRow; tasks.dismiss -> TaskRow; tasks.approve -> TaskRow; tasks.resumeCommand -> ResumeCommand; jobs.list -> JobList; jobs.checkField -> NextRuns; jobs.setField -> JobView; settings.get -> EngineSettings; settings.set -> EngineSettings; mcp.session -> McpSession; mcp.createTask -> McpTask; mcp.listTasks -> McpTaskList; mcp.getTask -> McpTaskDetail; mcp.addNote -> McpTask; mcp.finishTask -> McpFinishResult; mcp.gitlabRead -> McpGitLabRead; mcp.action -> McpActionOutcome. The mcp. methods serve the MCP server only: a request to one may carry a binding, the pass of one Mac run, and no other method accepts it. Their tasks are addressed by name, and task results carry no handle.",
   "oneOf": [
     {
       "$ref": "#/definitions/ApiRequest"
@@ -168,7 +168,15 @@
         "jobs.checkField",
         "jobs.setField",
         "settings.get",
-        "settings.set"
+        "settings.set",
+        "mcp.session",
+        "mcp.createTask",
+        "mcp.listTasks",
+        "mcp.getTask",
+        "mcp.addNote",
+        "mcp.finishTask",
+        "mcp.gitlabRead",
+        "mcp.action"
       ],
       "description": "Every method the engine serves. Rules for each method are in the description of its params and result definitions.",
       "title": "MethodName"
@@ -1139,6 +1147,9 @@
         },
         "params": {
           "type": "object"
+        },
+        "binding": {
+          "$ref": "#/definitions/RunBindingToken"
         }
       },
       "required": [
@@ -1598,6 +1609,254 @@
             "method",
             "params"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.session"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.createTask"
+            },
+            "params": {
+              "$ref": "#/definitions/McpCreateTaskParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.listTasks"
+            },
+            "params": {
+              "$ref": "#/definitions/McpListTasksParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.getTask"
+            },
+            "params": {
+              "$ref": "#/definitions/McpTaskName"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.addNote"
+            },
+            "params": {
+              "$ref": "#/definitions/McpAddNoteParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.finishTask"
+            },
+            "params": {
+              "$ref": "#/definitions/McpFinishTaskParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.gitlabRead"
+            },
+            "params": {
+              "$ref": "#/definitions/McpGitLabReadParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "mcp.action"
+            },
+            "params": {
+              "$ref": "#/definitions/McpActionParams"
+            },
+            "binding": {
+              "$ref": "#/definitions/RunBindingToken"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
         }
       ],
       "title": "ApiRequest"
@@ -1669,6 +1928,514 @@
         }
       ],
       "title": "ApiResponse"
+    },
+    "RunBindingToken": {
+      "type": "string",
+      "pattern": "^rb_[a-z2-7]{32}$",
+      "description": "A Friday run's pass, issued by the engine for one Mac run and valid until that run ends. Only the MCP server of that run sends it.",
+      "title": "RunBindingToken"
+    },
+    "McpTaskStatusFilter": {
+      "type": "string",
+      "enum": [
+        "new",
+        "in progress",
+        "needs feedback",
+        "done-auto",
+        "done",
+        "cancelled",
+        "open",
+        "needs me"
+      ],
+      "description": "A task status, or open (every task not closed), or needs me (the tasks in Friday Needs Me).",
+      "title": "McpTaskStatusFilter"
+    },
+    "McpGitLabAction": {
+      "type": "string",
+      "enum": [
+        "reply_to_thread",
+        "resolve_thread",
+        "award_emoji",
+        "post_review_note",
+        "post_mr_comment",
+        "retry_job",
+        "rebase_mr"
+      ],
+      "title": "McpGitLabAction"
+    },
+    "McpTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "job": {
+          "$ref": "#/definitions/JobKey"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "ref_url": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^(https|file)://"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/definitions/TaskStatus"
+        },
+        "created_by": {
+          "$ref": "#/definitions/CreatedBy"
+        },
+        "awaiting_approval": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "notes_first_line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "job",
+        "ref",
+        "ref_url",
+        "status",
+        "created_by",
+        "awaiting_approval",
+        "updated_at",
+        "cost_usd",
+        "notes_first_line"
+      ],
+      "description": "A task as the MCP server shows it. Tasks are named, never numbered: there is no handle.",
+      "title": "McpTask"
+    },
+    "McpTaskLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/definitions/TaskStatus"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "McpTaskLink"
+    },
+    "McpTaskDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "$ref": "#/definitions/McpTask"
+        },
+        "description": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "parent": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/McpTaskLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/McpTaskLink"
+          }
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunSummary"
+          },
+          "description": "Oldest first."
+        },
+        "outward_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionRecord"
+          },
+          "description": "Oldest first."
+        }
+      },
+      "required": [
+        "task",
+        "description",
+        "notes",
+        "parent",
+        "children",
+        "runs",
+        "outward_actions"
+      ],
+      "title": "McpTaskDetail"
+    },
+    "McpTaskList": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/McpTask"
+          }
+        },
+        "more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tasks",
+        "more"
+      ],
+      "description": "Newest first.",
+      "title": "McpTaskList"
+    },
+    "McpSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bound": {
+          "type": "boolean"
+        },
+        "task": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/JobKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/JobMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/McpGitLabAction"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "bound",
+        "task",
+        "job",
+        "mode",
+        "actions"
+      ],
+      "title": "McpSession"
+    },
+    "McpCreateTaskParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host": {
+          "$ref": "#/definitions/Host"
+        }
+      },
+      "required": [
+        "subject",
+        "ref",
+        "prompt"
+      ],
+      "title": "McpCreateTaskParams"
+    },
+    "McpListTasksParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/McpTaskStatusFilter"
+        },
+        "search": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [],
+      "title": "McpListTasksParams"
+    },
+    "McpTaskName": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [],
+      "description": "The name of a task. A bound run may leave it out to mean its own task.",
+      "title": "McpTaskName"
+    },
+    "McpAddNoteParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32000
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "McpAddNoteParams"
+    },
+    "McpFinishTaskParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "done-auto",
+            "done",
+            "needs feedback"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32000
+        }
+      },
+      "required": [
+        "status",
+        "notes"
+      ],
+      "title": "McpFinishTaskParams"
+    },
+    "McpFinishResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "$ref": "#/definitions/McpTask"
+        },
+        "waiting_for_children": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task",
+        "waiting_for_children"
+      ],
+      "title": "McpFinishResult"
+    },
+    "McpGitLabReadParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "all_pages": {
+          "type": "boolean"
+        },
+        "max_pages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "as_text": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "McpGitLabReadParams"
+    },
+    "McpGitLabRead": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {},
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "data",
+        "truncated"
+      ],
+      "description": "data holds GitLab's own answer, with GitLab's own ids.",
+      "title": "McpGitLabRead"
+    },
+    "McpActionParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/definitions/McpGitLabAction"
+        },
+        "request": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "action",
+        "request"
+      ],
+      "title": "McpActionParams"
+    },
+    "McpActionOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/definitions/OutwardAction"
+        },
+        "result": {
+          "$ref": "#/definitions/ActionResult"
+        },
+        "target": {
+          "type": "string"
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "result",
+        "target",
+        "reason",
+        "detail"
+      ],
+      "description": "detail holds GitLab's own ids.",
+      "title": "McpActionOutcome"
     }
   }
 }

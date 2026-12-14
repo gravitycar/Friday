@@ -1,0 +1,26 @@
+{
+  "description": "A run reads a merge request from GitLab.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.gitlabRead",
+    "params": {
+      "path": "projects/metarouter%2Fion/merge_requests/4657"
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "data": {
+        "id": 123456,
+        "iid": 4657,
+        "title": "Add retry path",
+        "state": "opened"
+      },
+      "truncated": false
+    }
+  }
+}

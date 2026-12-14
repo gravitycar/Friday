@@ -1,0 +1,51 @@
+{
+  "description": "Reading a task by its name, in other letter case.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.getTask",
+    "params": {
+      "task": "pipelines ion!4657, failed unit tests"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "task": {
+        "name": "Pipelines ion!4657, failed unit tests",
+        "job": "pipelines",
+        "ref": "metarouter/ion!4657",
+        "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4657",
+        "status": "in progress",
+        "created_by": "job",
+        "awaiting_approval": false,
+        "updated_at": "2026-12-14T14:30:00.000Z",
+        "cost_usd": 0.42,
+        "notes_first_line": "Looking at the failed job."
+      },
+      "description": "Look at the failed jobs on ion!4657.",
+      "notes": "Looking at the failed job.",
+      "parent": null,
+      "children": [
+        {
+          "name": "Fix threads ion!4702, null check",
+          "status": "new"
+        }
+      ],
+      "runs": [
+        {
+          "host": "mac",
+          "started_at": "2026-12-14T14:00:00.000Z",
+          "ended_at": null,
+          "cost_usd": null,
+          "outcome": null,
+          "job_commit": null,
+          "job_folder_dirty": null
+        }
+      ],
+      "outward_actions": []
+    }
+  }
+}

@@ -93,7 +93,7 @@ describe('actionsFor', () => {
     const mismatched: string[] = [];
     let checked = 0;
     for (const fx of loadFixtures()) {
-      if (!fx.response.ok) continue;
+      if (!fx.response.ok || fx.method.startsWith('mcp.')) continue;
       const result = fx.response.result as Record<string, unknown>;
       const rows: TaskRow[] = [];
       if (Array.isArray(result['items'])) rows.push(...(result['items'] as TaskRow[]));

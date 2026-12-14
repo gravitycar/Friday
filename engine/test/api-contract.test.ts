@@ -23,6 +23,16 @@ function walk(value: unknown, visit: (key: string, v: unknown, parent: unknown) 
   }
 }
 
+function withoutGitLabValues(f: { method: string; response: unknown }): unknown {
+  if (f.method !== 'mcp.gitlabRead' && f.method !== 'mcp.action') return f.response;
+  const copy = structuredClone(f.response) as { result?: Record<string, unknown> };
+  if (copy.result !== undefined) {
+    delete copy.result['data'];
+    delete copy.result['detail'];
+  }
+  return copy;
+}
+
 describe('api contract', () => {
   it('compiles every definition under strict mode', () => {
     assert.ok(compileAllDefinitions().length > 30);
@@ -96,9 +106,10 @@ describe('api contract', () => {
 
   it('uses only task handles and never an id key in fixtures', () => {
     for (const f of fixtures.filter((x) => x.request_valid)) {
-      walk([f.request, f.response], (key, v) => {
+      const mcp = f.method.startsWith('mcp.');
+      walk([f.request, withoutGitLabValues(f)], (key, v) => {
         assert.ok(key !== 'id' && !key.endsWith('_id'), `${f.file}: ${key}`);
-        if (key === 'handle' || key === 'task') {
+        if (!mcp && (key === 'handle' || key === 'task')) {
           if (typeof v === 'string') assert.match(v, HANDLE, f.file);
         }
       });

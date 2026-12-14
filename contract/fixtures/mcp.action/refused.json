@@ -1,0 +1,28 @@
+{
+  "description": "An action on another merge request is refused with its reason.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.action",
+    "params": {
+      "action": "retry_job",
+      "request": {
+        "ref": "metarouter/ion!4658",
+        "job": 88
+      }
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "action": "retry_job",
+      "result": "refused",
+      "target": "metarouter/ion!4658",
+      "reason": "target metarouter/ion!4658 is not this task's ref metarouter/ion!4657",
+      "detail": null
+    }
+  }
+}

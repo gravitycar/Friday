@@ -1,0 +1,23 @@
+{
+  "description": "A second open task on one ref is refused and names the open one.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.createTask",
+    "params": {
+      "subject": "audit export again",
+      "ref": "sc-47293",
+      "prompt": "Check again."
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_allowed",
+      "message": "Ask Friday sc-47293, audit export is already open for that ref.",
+      "field": null
+    }
+  }
+}

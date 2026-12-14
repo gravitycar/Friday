@@ -21,6 +21,7 @@ export interface TransportResponse {
 
 export interface GitLabTransport {
   send(req: TransportRequest): Promise<TransportResponse>;
+  knownToken?(): string | undefined;
 }
 
 export const GITLAB_API = 'https://gitlab.com/api/v4';
@@ -130,6 +131,10 @@ export class HttpsGitLabTransport implements GitLabTransport {
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxBytes = opts.maxResponseBytes ?? DEFAULT_MAX_BYTES;
     this.fetchFn = opts.fetch ?? fetch;
+  }
+
+  knownToken(): string | undefined {
+    return this.cached;
   }
 
   async send(req: TransportRequest): Promise<TransportResponse> {

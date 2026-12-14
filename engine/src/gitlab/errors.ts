@@ -1,3 +1,5 @@
+import { redactString } from '../log.js';
+
 export class GitLabError extends Error {
   constructor(message: string) {
     super(message);
@@ -38,7 +40,7 @@ export class GitLabHttpError extends GitLabError {
     readonly path: string,
     excerpt: string,
   ) {
-    super(`GitLab ${method} ${path} failed with ${status}: ${excerpt.slice(0, 200)}`);
+    super(`GitLab ${method} ${path} failed with ${status}: ${redactString(excerpt).slice(0, 200)}`);
   }
 }
 

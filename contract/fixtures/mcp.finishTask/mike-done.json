@@ -1,0 +1,33 @@
+{
+  "description": "Mike's finish closes the task as done, whatever status he gave.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.finishTask",
+    "params": {
+      "task": "Pipelines ion!4657, failed unit tests",
+      "status": "done-auto",
+      "notes": "Settled by hand."
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "task": {
+        "name": "Pipelines ion!4657, failed unit tests",
+        "job": "pipelines",
+        "ref": "metarouter/ion!4657",
+        "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4657",
+        "status": "done",
+        "created_by": "job",
+        "awaiting_approval": false,
+        "updated_at": "2026-12-14T14:30:00.000Z",
+        "cost_usd": 0.42,
+        "notes_first_line": "Settled by hand."
+      },
+      "waiting_for_children": false
+    }
+  }
+}

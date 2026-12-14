@@ -1,0 +1,21 @@
+{
+  "description": "Mike's own session has no task and no actions.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.session",
+    "params": {}
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "bound": false,
+      "task": null,
+      "job": null,
+      "mode": null,
+      "actions": []
+    }
+  }
+}

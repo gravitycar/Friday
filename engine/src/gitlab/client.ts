@@ -1,5 +1,5 @@
 import { KeychainTokenStore, type TokenStore } from '../credentials/tokens.js';
-import type { Logger } from '../log.js';
+import { redactString, type Logger } from '../log.js';
 import {
   GitLabAuthError,
   GitLabForbiddenError,
@@ -40,8 +40,9 @@ export interface GitLabClientOptions {
 
 const DEFAULT_MAX_PAGES = 50;
 
-function excerpt(body: string): string {
-  return body.replace(/\s+/g, ' ').trim().slice(0, 200);
+function excerpt(body: string, token?: string): string {
+  const masked = token === undefined || token === '' ? body : body.split(token).join('[redacted]');
+  return redactString(masked).replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
 export class GitLabClient implements GitLabReader {
@@ -59,7 +60,7 @@ export class GitLabClient implements GitLabReader {
 
   async get<T>(apiPath: string, query?: Query, opts?: CallOptions): Promise<T> {
     const res = await this.call('GET', apiPath, query, undefined, 'json', opts?.signal);
-    return parseJson<T>(res, 'GET', apiPath);
+    return parseJson<T>(res, 'GET', apiPath, this.transport.knownToken?.());
   }
 
   async getText(apiPath: string, query?: Query, opts?: CallOptions): Promise<string> {
@@ -74,7 +75,7 @@ export class GitLabClient implements GitLabReader {
     for (;;) {
       if (page > maxPages) throw new GitLabPaginationError(apiPath, maxPages);
       const res = await this.call('GET', apiPath, { ...query, per_page: 100, page }, undefined, 'json', opts?.signal);
-      const items = parseJson<unknown>(res, 'GET', apiPath);
+      const items = parseJson<unknown>(res, 'GET', apiPath, this.transport.knownToken?.());
       if (!Array.isArray(items)) throw new GitLabResponseError(`GitLab GET ${apiPath} page ${page} is not a list`);
       out.push(...(items as T[]));
       const next = res.headers['x-next-page'];
@@ -88,7 +89,7 @@ export class GitLabClient implements GitLabReader {
 
   async write<T>(method: 'POST' | 'PUT', apiPath: string, body?: Record<string, unknown>, query?: Query): Promise<T> {
     const res = await this.call(method, apiPath, query, body, 'json');
-    return parseJson<T>(res, method, apiPath);
+    return parseJson<T>(res, method, apiPath, this.transport.knownToken?.());
   }
 
   reader(): GitLabReader {
@@ -131,20 +132,27 @@ export class GitLabClient implements GitLabReader {
       }
       if (res.status >= 200 && res.status < 300) return res;
       if (res.status === 401) throw new GitLabAuthError(method, split.path);
-      if (res.status === 403) throw new GitLabForbiddenError(res.status, method, split.path, excerpt(res.body));
-      if (res.status === 404) throw new GitLabNotFoundError(res.status, method, split.path, excerpt(res.body));
-      throw new GitLabHttpError(res.status, method, split.path, excerpt(res.body));
+      if (res.status === 403)
+        throw new GitLabForbiddenError(
+          res.status,
+          method,
+          split.path,
+          excerpt(res.body, this.transport.knownToken?.()),
+        );
+      if (res.status === 404)
+        throw new GitLabNotFoundError(res.status, method, split.path, excerpt(res.body, this.transport.knownToken?.()));
+      throw new GitLabHttpError(res.status, method, split.path, excerpt(res.body, this.transport.knownToken?.()));
     }
   }
 }
 
-function parseJson<T>(res: TransportResponse, method: string, apiPath: string): T {
+function parseJson<T>(res: TransportResponse, method: string, apiPath: string, token?: string): T {
   if (res.status === 204 || res.body.trim() === '') return null as T;
   try {
     return JSON.parse(res.body) as T;
   } catch {
     throw new GitLabResponseError(
-      `GitLab ${method} ${apiPath} returned ${res.status} with a body that is not JSON: ${excerpt(res.body)}`,
+      `GitLab ${method} ${apiPath} returned ${res.status} with a body that is not JSON: ${excerpt(res.body, token)}`,
     );
   }
 }

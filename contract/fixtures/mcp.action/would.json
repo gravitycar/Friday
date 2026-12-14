@@ -1,0 +1,27 @@
+{
+  "description": "In a dry-run job an action is only recorded as would.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.action",
+    "params": {
+      "action": "retry_job",
+      "request": {
+        "job": 88
+      }
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "action": "retry_job",
+      "result": "would",
+      "target": "metarouter/ion!4657 job 88",
+      "reason": null,
+      "detail": null
+    }
+  }
+}

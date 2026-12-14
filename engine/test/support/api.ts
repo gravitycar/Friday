@@ -1,17 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EngineApiError, EngineClient } from '../../src/api/client.js';
+import { ActionGate } from '../../src/actions/gate.js';
 import { createHandlers } from '../../src/api/handlers.js';
 import type { BartlebyResumeTarget } from '../../src/api/resume.js';
 import { ApiServer, type Handlers } from '../../src/api/server.js';
+import { LiveJobModeSource } from '../../src/jobs/live-mode-source.js';
 import { JobLibrary } from '../../src/jobs/library.js';
 import { createLogger } from '../../src/log.js';
 import { appSupportDir, engineSettingsPath } from '../../src/paths.js';
 import { EngineControls } from '../../src/queue/controls.js';
 import { RunQueue } from '../../src/queue/queue.js';
+import { RunBindings } from '../../src/runs/bindings.js';
 import { EngineSettingsCache } from '../../src/settings-cache.js';
 import { DEFAULT_ENGINE_SETTINGS, loadEngineSettings } from '../../src/settings/engine-settings.js';
 import type { Store, TaskRecord } from '../../src/store/index.js';
+import { FakeGitLab, fakeClient, type FakeHandler } from './fake-gitlab.js';
+import { defaultRoutes } from './gate.js';
 import { FakeClock } from './fake-clock.js';
 import { FakeLauncher } from './fake-launcher.js';
 import { REVIEWS_JOB_MD, makeCheckout } from './job-fixtures.js';
@@ -55,6 +60,9 @@ export interface ApiRig {
   jobs: JobLibrary;
   queue: RunQueue;
   controls: EngineControls;
+  bindings: RunBindings;
+  gate: ActionGate;
+  fakeGitLab: FakeGitLab;
   launcher: FakeLauncher;
   bartlebyLauncher: FakeLauncher;
   checkout: string;
@@ -77,6 +85,7 @@ export interface ApiRigOptions {
   files?: Record<string, string>;
   storeStart?: string;
   handlers?: Partial<Handlers>;
+  gitlabRoutes?: [string, FakeHandler][];
   bartleby?: BartlebyResumeTarget;
   bartlebyFolderExists?: (folder: string) => Promise<boolean>;
 }
@@ -116,6 +125,10 @@ export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
   queue.attachControls(controls);
   queue.start();
   const folders = new Set<string>();
+  const bindings = new RunBindings();
+  const fakeGitLab = new FakeGitLab([...(o.gitlabRoutes ?? []), ...defaultRoutes()], { unmatched: 'throw' });
+  const gitlab = fakeClient(fakeGitLab);
+  const gate = new ActionGate({ store: t.store, gitlab, modes: new LiveJobModeSource(jobs), settings: load, log });
   const handlers: Handlers = {
     ...createHandlers({
       store: t.store,
@@ -126,6 +139,9 @@ export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
       queue,
       controls,
       folders: { exists: (f) => Promise.resolve(folders.has(f)) },
+      bindings,
+      gate,
+      gitlab: gitlab.reader(),
       settingsFile,
       ...(o.bartleby === undefined ? {} : { bartleby: o.bartleby }),
       ...(o.bartlebyFolderExists === undefined ? {} : { bartlebyFolderExists: o.bartlebyFolderExists }),
@@ -144,6 +160,9 @@ export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
     jobs,
     queue,
     controls,
+    bindings,
+    gate,
+    fakeGitLab,
     launcher,
     bartlebyLauncher,
     checkout,

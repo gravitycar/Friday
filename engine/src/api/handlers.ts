@@ -1,6 +1,8 @@
 import { EngineSettingsError, JobFileInvalidError } from '../jobs/errors.js';
 import { checkJobField, setJobField } from '../jobs/job-writer.js';
 import type { JobLibrary } from '../jobs/library.js';
+import type { ActionGate } from '../actions/gate.js';
+import type { GitLabReader } from '../gitlab/client.js';
 import type { Logger } from '../log.js';
 import type { EngineControls } from '../queue/controls.js';
 import type { RunQueue } from '../queue/queue.js';
@@ -12,12 +14,14 @@ import {
   toEngineSettingsView,
   updateEngineSetting,
 } from '../settings/engine-settings.js';
+import type { RunBindings } from '../runs/bindings.js';
 import type { Store, TaskChange, TaskRecord } from '../store/index.js';
 import { ENGINE_VERSION } from '../version.js';
 import type { WorkFolders } from '../workspace/work-folders.js';
 import { engineSettingsPath } from '../paths.js';
 import { API_VERSION, type EngineStatus, type ItemAction, type JobFieldChange, type TaskRow } from './contract.js';
 import { ApiRefusal, jobFileProblemsText } from './errors.js';
+import { createMcpHandlers } from './mcp-handlers.js';
 import { buildResumeCommand, DEFAULT_BARTLEBY_TARGET, type BartlebyResumeTarget } from './resume.js';
 import type { Handlers } from './server.js';
 import { allJobViews, toJobView, toTaskDetail, toTaskRow, toNextRuns, handledRange, type ViewDeps } from './views.js';
@@ -31,6 +35,9 @@ export interface ApiDeps {
   queue: Pick<RunQueue, 'wake' | 'stopTasks'>;
   controls: Pick<EngineControls, 'view' | 'pause' | 'resume' | 'stop'>;
   folders: Pick<WorkFolders, 'exists'>;
+  bindings: RunBindings;
+  gate: Pick<ActionGate, 'request'>;
+  gitlab: GitLabReader;
   settingsFile?: string;
   bartleby?: BartlebyResumeTarget;
   bartlebyFolderExists?: (folder: string) => Promise<boolean>;
@@ -107,7 +114,19 @@ export function createHandlers(deps: ApiDeps): Handlers {
     }
   };
 
+  const mcp = createMcpHandlers({
+    store,
+    jobs,
+    bindings: deps.bindings,
+    gate: deps.gate,
+    gitlab: deps.gitlab,
+    queue,
+    log: deps.log,
+    checkout: currentCheckout,
+  });
+
   return {
+    ...mcp,
     'engine.status': () => Promise.resolve(status()),
     'engine.pause': () => {
       controls.pause();

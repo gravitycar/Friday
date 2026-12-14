@@ -40,8 +40,12 @@ export function levelFromEnv(env: NodeJS.ProcessEnv = process.env): LogLevel {
   return found;
 }
 
+export function redactString(text: string): string {
+  return text.replace(GITLAB_TOKEN, '[redacted]');
+}
+
 function redactValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
-  if (typeof value === 'string') return value.replace(GITLAB_TOKEN, '[redacted]');
+  if (typeof value === 'string') return redactString(value);
   if (value instanceof Error) {
     return redactValue({ name: value.name, message: value.message, stack: value.stack }, depth, seen);
   }

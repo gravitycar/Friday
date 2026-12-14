@@ -1,0 +1,30 @@
+{
+  "description": "A task Mike creates starts at once and needs no approval.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.createTask",
+    "params": {
+      "subject": "tidy notes",
+      "ref": "sc-47294",
+      "prompt": "Tidy the notes."
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "name": "Ask Friday sc-47294, tidy notes",
+      "job": "ad-hoc",
+      "ref": "sc-47294",
+      "ref_url": "https://app.shortcut.com/metarouter/story/47294",
+      "status": "new",
+      "created_by": "mike",
+      "awaiting_approval": false,
+      "updated_at": "2026-12-14T14:30:00.000Z",
+      "cost_usd": 0,
+      "notes_first_line": ""
+    }
+  }
+}

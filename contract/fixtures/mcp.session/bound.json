@@ -1,0 +1,24 @@
+{
+  "description": "A bound run learns its task, mode and the actions its job allows.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.session",
+    "params": {},
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "bound": true,
+      "task": "Pipelines ion!4657, failed unit tests",
+      "job": "pipelines",
+      "mode": "dry-run",
+      "actions": [
+        "retry_job"
+      ]
+    }
+  }
+}

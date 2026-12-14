@@ -1,4 +1,6 @@
 import type { ApiError } from './contract.js';
+import { MalformedActionRequestError } from '../actions/errors.js';
+import { GitLabError, GitLabNotFoundError, InvalidApiPathError } from '../gitlab/errors.js';
 import {
   EngineSettingsError,
   InvalidJobValueError,
@@ -12,7 +14,10 @@ import { EngineControlNotAllowedError } from '../queue/errors.js';
 import { EngineSettingsUnavailableError } from '../scheduler/errors.js';
 import {
   ClosedTaskError,
+  FieldTooLongError,
+  InvalidTaskInputError,
   NotAwaitingApprovalError,
+  OpenTaskExistsError,
   ParentHasOpenChildrenError,
   TaskNotFoundError,
 } from '../store/index.js';
@@ -54,6 +59,15 @@ export function toApiError(err: unknown, log: Logger): ApiError {
   ) {
     return refusal('not_allowed', err.message);
   }
+  if (err instanceof OpenTaskExistsError) {
+    return refusal('not_allowed', `${err.existingName} is already open for that ref.`);
+  }
+  if (err instanceof FieldTooLongError) return refusal('invalid_value', err.message, err.field);
+  if (err instanceof InvalidTaskInputError) return refusal('invalid_value', err.message);
+  if (err instanceof MalformedActionRequestError) return refusal('invalid_value', err.message, err.field);
+  if (err instanceof InvalidApiPathError) return refusal('invalid_value', err.message, 'path');
+  if (err instanceof GitLabNotFoundError) return refusal('not_found', err.message);
+  if (err instanceof GitLabError) return refusal('engine_error', err.message);
   if (err instanceof JobFileChangedError) return refusal('not_allowed', err.message);
   if (err instanceof InvalidJobValueError) return refusal('invalid_value', err.message, err.field);
   if (err instanceof JobFileInvalidError) {

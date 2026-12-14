@@ -149,7 +149,7 @@ describe('startEngine', () => {
     const { opts, lines } = await options();
     const t = testStore();
     const task = t.store.tasks.create({ job: 'reviews', ref: 'g/p!3', subject: 's', created_by: 'job' });
-    const handle = await startEngine({ ...opts, store: t.store, claudeBin: '/bin/echo' });
+    const handle = await startEngine({ ...opts, store: t.store, claudeBin: '/bin/echo', mcpLaunch: null });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await handle.context.queue.pump();
     await handle.context.queue.pump();

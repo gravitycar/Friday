@@ -8,6 +8,7 @@ import { ContractViolation, parseResponse } from './validate.js';
 export interface EngineClientOptions {
   socketPath?: string;
   timeoutMs?: number;
+  binding?: string;
 }
 
 export class EngineUnreachableError extends Error {
@@ -37,6 +38,7 @@ interface Pending {
 export class EngineClient {
   private readonly socketPath: string;
   private readonly timeoutMs: number;
+  private readonly binding: string | undefined;
   private socket: net.Socket | undefined;
   private connecting: Promise<net.Socket> | undefined;
   private pending: Pending | undefined;
@@ -45,6 +47,7 @@ export class EngineClient {
   constructor(opts: EngineClientOptions = {}) {
     this.socketPath = opts.socketPath ?? apiSocketPath();
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.binding = opts.binding;
   }
 
   call<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
@@ -69,7 +72,10 @@ export class EngineClient {
   private async exchange<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
     const rid = randomUUID();
     const socket = await this.connect();
-    const line = await this.roundTrip(socket, encodeMessage({ v: 1, rid, method, params }));
+    const line = await this.roundTrip(
+      socket,
+      encodeMessage({ v: 1, rid, method, params, ...(this.binding === undefined ? {} : { binding: this.binding }) }),
+    );
     let response;
     try {
       response = parseResponse(line, method);

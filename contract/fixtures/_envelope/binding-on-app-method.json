@@ -1,0 +1,23 @@
+{
+  "description": "A binding is refused on a method the app uses.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.get",
+    "params": {
+      "task": "tk_pl4nqcxr7mzk3fwa"
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "request_valid": false,
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "/binding is not allowed",
+      "field": "/binding"
+    }
+  }
+}

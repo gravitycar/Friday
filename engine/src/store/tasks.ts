@@ -403,6 +403,26 @@ export class TaskStore {
     );
   }
 
+  listMatching(q: { statuses?: readonly TaskStatus[]; search?: string | null; limit: number }): TaskRecord[] {
+    if (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 101) {
+      throw new InvalidTaskInputError(`limit must be a whole number from 1 to 101, got ${q.limit}`);
+    }
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (q.statuses !== undefined) {
+      if (q.statuses.length === 0) return [];
+      clauses.push(`t.status IN (${q.statuses.map(() => '?').join(', ')})`);
+      params.push(...q.statuses);
+    }
+    const search = q.search ?? '';
+    if (search !== '') {
+      clauses.push(`t.name LIKE '%' || ? || '%' ESCAPE '\\'`);
+      params.push(search.replace(/[\\%_]/g, (c) => `\\${c}`));
+    }
+    const where = clauses.length === 0 ? '' : `WHERE ${clauses.join(' AND ')} `;
+    return this.all(`${where}ORDER BY t.updated_at DESC, t.id DESC LIMIT ?`, ...params, q.limit);
+  }
+
   listRunnable(): TaskRecord[] {
     return this.all(`WHERE t.status = 'new' AND t.approved = 1 ORDER BY t.created_at, t.id`);
   }

@@ -1,0 +1,23 @@
+{
+  "description": "A run that has ended can no longer finish a task.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.finishTask",
+    "params": {
+      "status": "done-auto",
+      "notes": "Late."
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_allowed",
+      "message": "This Friday run has ended, so its Friday tools no longer work.",
+      "field": null
+    }
+  }
+}

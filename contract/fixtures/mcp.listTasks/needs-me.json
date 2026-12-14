@@ -1,0 +1,46 @@
+{
+  "description": "Listing the tasks that need Mike.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.listTasks",
+    "params": {
+      "status": "needs me",
+      "limit": 5
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "tasks": [
+        {
+          "name": "Ask Friday sc-47293, audit export",
+          "job": "ad-hoc",
+          "ref": "sc-47293",
+          "ref_url": "https://app.shortcut.com/metarouter/story/47293",
+          "status": "new",
+          "created_by": "agent",
+          "awaiting_approval": true,
+          "updated_at": "2026-12-14T14:35:00.000Z",
+          "cost_usd": 0,
+          "notes_first_line": ""
+        },
+        {
+          "name": "Pipelines ion!4657, failed unit tests",
+          "job": "pipelines",
+          "ref": "metarouter/ion!4657",
+          "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4657",
+          "status": "needs feedback",
+          "created_by": "job",
+          "awaiting_approval": false,
+          "updated_at": "2026-12-14T14:30:00.000Z",
+          "cost_usd": 0.42,
+          "notes_first_line": "Unit tests fail on the retry path; two fixes are possible."
+        }
+      ],
+      "more": false
+    }
+  }
+}

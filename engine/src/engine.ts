@@ -18,6 +18,7 @@ import { RunQueue } from './queue/queue.js';
 import { recoverInterruptedRuns } from './queue/recovery.js';
 import type { HostLauncher } from './queue/types.js';
 import { RunBindings } from './runs/bindings.js';
+import { defaultMcpLaunch } from './mcp/launch.js';
 import { MacRunLauncher, sweepRunFiles } from './runs/launcher.js';
 import type { McpLaunch } from './runs/mcp-config.js';
 import type { Logger } from './log.js';
@@ -156,7 +157,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
     recoverInterruptedRuns(store, log.child('recovery'));
     const bindings = new RunBindings();
     const claudeBin = opts.claudeBin === undefined ? resolveClaudeBin() : opts.claudeBin;
-    const mcpLaunch = opts.mcpLaunch ?? null;
+    const mcpLaunch = opts.mcpLaunch === undefined ? defaultMcpLaunch() : opts.mcpLaunch;
     const macProblem = (): string | null => {
       if (workspaceProblem !== null) return workspaceProblem;
       if (claudeBin === null) return "Claude Code was not found on the engine's PATH.";
@@ -227,6 +228,9 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
           queue,
           controls,
           folders: workspace.folders,
+          bindings,
+          gate,
+          gitlab: gitlab.reader(),
           ...(opts.api?.bartleby === undefined ? {} : { bartleby: opts.api.bartleby }),
         }),
         log: log.child('api'),

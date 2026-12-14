@@ -1,0 +1,31 @@
+{
+  "description": "A task a run creates waits for Mike to approve it.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.createTask",
+    "params": {
+      "subject": "audit export",
+      "ref": "sc-47293",
+      "prompt": "Check the export."
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "name": "Ask Friday sc-47293, audit export",
+      "job": "ad-hoc",
+      "ref": "sc-47293",
+      "ref_url": "https://app.shortcut.com/metarouter/story/47293",
+      "status": "new",
+      "created_by": "agent",
+      "awaiting_approval": true,
+      "updated_at": "2026-12-14T14:35:00.000Z",
+      "cost_usd": 0,
+      "notes_first_line": ""
+    }
+  }
+}
