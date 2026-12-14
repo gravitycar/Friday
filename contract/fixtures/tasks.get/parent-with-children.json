@@ -1,0 +1,77 @@
+{
+  "description": "A parent task lists its children and its outward actions.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.get",
+    "params": {
+      "task": "tk_mc5ty2bn6kqw3zda"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "task": {
+        "handle": "tk_mc5ty2bn6kqw3zda",
+        "name": "MR Comments ion!4702, review threads",
+        "job": "mr-comments",
+        "job_name": "MR Comments",
+        "ref": "metarouter/ion!4702",
+        "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4702",
+        "status": "done-auto",
+        "created_by": "job",
+        "awaiting_approval": false,
+        "updated_at": "2026-12-13T18:10:00.000Z",
+        "notes_first_line": "Replied to one thread and planned a fix for another.",
+        "actions": [
+          "open",
+          "resume"
+        ]
+      },
+      "description": "Handle the open review threads on ion!4702.",
+      "notes": "Replied to one thread. A fix for the other became its own task.",
+      "cost_usd": 1.37,
+      "created_at": "2026-12-13T16:00:00.000Z",
+      "closed_at": "2026-12-13T18:10:00.000Z",
+      "parent": null,
+      "children": [
+        {
+          "handle": "tk_fx7ka3pm4wre2cyb",
+          "name": "Fix threads ion!4702, null check",
+          "status": "done-auto"
+        }
+      ],
+      "runs": [
+        {
+          "host": "mac",
+          "started_at": "2026-12-13T17:30:00.000Z",
+          "ended_at": "2026-12-13T17:50:00.000Z",
+          "cost_usd": 1.37,
+          "outcome": "done-auto",
+          "job_commit": null,
+          "job_folder_dirty": null
+        }
+      ],
+      "outward_actions": [
+        {
+          "at": "2026-12-13T17:41:00.000Z",
+          "action": "reply_to_thread",
+          "target": "metarouter/ion!4702 thread 1",
+          "result": "done",
+          "reason": null,
+          "run_started_at": "2026-12-13T17:30:00.000Z"
+        },
+        {
+          "at": "2026-12-13T17:44:00.000Z",
+          "action": "award_emoji",
+          "target": "metarouter/ion!4702 thread 2",
+          "result": "would",
+          "reason": "The job is in dry-run mode.",
+          "run_started_at": "2026-12-13T17:30:00.000Z"
+        }
+      ]
+    }
+  }
+}

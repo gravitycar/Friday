@@ -1,0 +1,74 @@
+{
+  "description": "Three items, newest first, each with its own buttons.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.needsMe",
+    "params": {}
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "items": [
+        {
+          "handle": "tk_rv3wz7kd2qe5nxpa",
+          "name": "Ready for your approval: roost!812",
+          "job": "reviews",
+          "job_name": "Reviews",
+          "ref": "metarouter/roost!812",
+          "ref_url": "https://gitlab.com/metarouter/roost/-/merge_requests/812",
+          "status": "needs feedback",
+          "created_by": "job",
+          "awaiting_approval": false,
+          "updated_at": "2026-12-14T15:42:00.000Z",
+          "notes_first_line": "Review finished with no blocking findings.",
+          "actions": [
+            "done",
+            "dismiss",
+            "open",
+            "resume"
+          ]
+        },
+        {
+          "handle": "tk_pl4nqcxr7mzk3fwa",
+          "name": "Pipelines ion!4657, failed unit tests",
+          "job": "pipelines",
+          "job_name": "Pipelines",
+          "ref": "metarouter/ion!4657",
+          "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4657",
+          "status": "needs feedback",
+          "created_by": "job",
+          "awaiting_approval": false,
+          "updated_at": "2026-12-14T14:30:00.000Z",
+          "notes_first_line": "Unit tests fail on the retry path; two fixes are possible.",
+          "actions": [
+            "done",
+            "dismiss",
+            "open",
+            "resume"
+          ]
+        },
+        {
+          "handle": "tk_ad6hc5tqm2vy4rbe",
+          "name": "Ask Friday sc-47293, audit log export",
+          "job": "ad-hoc",
+          "job_name": "Ask Friday",
+          "ref": "sc-47293",
+          "ref_url": null,
+          "status": "new",
+          "created_by": "agent",
+          "awaiting_approval": true,
+          "updated_at": "2026-12-14T14:05:00.000Z",
+          "notes_first_line": "",
+          "actions": [
+            "approve",
+            "dismiss",
+            "open"
+          ]
+        }
+      ]
+    }
+  }
+}

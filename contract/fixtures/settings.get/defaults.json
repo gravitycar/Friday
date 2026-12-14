@@ -1,0 +1,37 @@
+{
+  "description": "Default engine settings.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "settings.get",
+    "params": {}
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "run_limits": {
+        "mac": 2
+      },
+      "checkout_path": "/Users/mike/projects/Friday",
+      "repos": [
+        {
+          "project": "metarouter/ion",
+          "default_branch": "master",
+          "test_only": false
+        },
+        {
+          "project": "metarouter/roost",
+          "default_branch": "master",
+          "test_only": false
+        },
+        {
+          "project": "metarouter/friday-tests",
+          "default_branch": "main",
+          "test_only": true
+        }
+      ]
+    }
+  }
+}

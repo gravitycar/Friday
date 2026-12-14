@@ -6,6 +6,10 @@ export const ROOT_ENV = 'FRIDAY_ROOT';
 
 export class InvalidRootError extends Error {}
 
+export class SocketPathTooLongError extends Error {}
+
+export const MAX_SOCKET_PATH_BYTES = 103;
+
 export function fridayRoot(): string | undefined {
   const raw = process.env[ROOT_ENV];
   if (raw === undefined || raw === '') return undefined;
@@ -30,6 +34,17 @@ export function logsDir(): string {
 
 export function dbPath(): string {
   return path.join(appSupportDir(), 'friday.db');
+}
+
+export function apiSocketPath(): string {
+  const socket = path.join(appSupportDir(), 'engine.sock');
+  const length = Buffer.byteLength(socket);
+  if (length > MAX_SOCKET_PATH_BYTES) {
+    throw new SocketPathTooLongError(
+      `Socket path is ${length} bytes, over the ${MAX_SOCKET_PATH_BYTES} byte limit: ${socket}`,
+    );
+  }
+  return socket;
 }
 
 export function engineLogPath(): string {

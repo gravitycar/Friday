@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
+  apiSocketPath,
   appSupportDir,
   dbPath,
   engineLogPath,
@@ -11,6 +12,7 @@ import {
   expandHome,
   InvalidRootError,
   logsDir,
+  SocketPathTooLongError,
 } from '../src/paths.js';
 import { restoreRoot, tempRoot } from './support/temp-root.js';
 
@@ -82,5 +84,20 @@ describe('paths', () => {
     assert.equal(expandHome('~'), home);
     assert.equal(expandHome('/abs'), '/abs');
     assert.equal(expandHome('rel'), 'rel');
+  });
+
+  it('puts the engine socket in the app support folder', () => {
+    delete process.env['FRIDAY_ROOT'];
+    assert.equal(apiSocketPath(), path.join(os.homedir(), 'Library', 'Application Support', 'Friday', 'engine.sock'));
+    const root = tempRoot();
+    assert.equal(apiSocketPath(), path.join(root, 'app-support', 'engine.sock'));
+  });
+
+  it('refuses a socket path too long for the operating system', () => {
+    process.env['FRIDAY_ROOT'] = '/' + 'a'.repeat(119);
+    assert.throws(
+      () => apiSocketPath(),
+      (e: Error) => e instanceof SocketPathTooLongError && /\d+ bytes/.test(e.message),
+    );
   });
 });

@@ -1,0 +1,14 @@
+{
+  "description": "A line that is not JSON is refused with no rid.",
+  "request_line": "not json at all",
+  "response": {
+    "v": 1,
+    "rid": null,
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "The message is not valid JSON.",
+      "field": null
+    }
+  }
+}

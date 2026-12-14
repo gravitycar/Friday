@@ -1,0 +1,57 @@
+{
+  "description": "A case-insensitive name substring narrows the list.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.handled",
+    "params": {
+      "search": "ion"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "from": "2026-12-07T16:00:00.000Z",
+      "to": "2026-12-14T16:00:00.000Z",
+      "search": "ion",
+      "items": [
+        {
+          "handle": "tk_mc5ty2bn6kqw3zda",
+          "name": "MR Comments ion!4702, review threads",
+          "job": "mr-comments",
+          "job_name": "MR Comments",
+          "ref": "metarouter/ion!4702",
+          "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4702",
+          "status": "done-auto",
+          "created_by": "job",
+          "awaiting_approval": false,
+          "updated_at": "2026-12-13T18:10:00.000Z",
+          "notes_first_line": "Replied to one thread and planned a fix for another.",
+          "actions": [
+            "open",
+            "resume"
+          ]
+        },
+        {
+          "handle": "tk_fx7ka3pm4wre2cyb",
+          "name": "Fix threads ion!4702, null check",
+          "job": "mr-comments",
+          "job_name": "MR Comments",
+          "ref": "metarouter/ion!4702",
+          "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4702",
+          "status": "done-auto",
+          "created_by": "job",
+          "awaiting_approval": false,
+          "updated_at": "2026-12-13T17:55:00.000Z",
+          "notes_first_line": "Added the null check and pushed the branch.",
+          "actions": [
+            "open",
+            "resume"
+          ]
+        }
+      ]
+    }
+  }
+}

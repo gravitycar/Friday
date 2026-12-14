@@ -1,0 +1,23 @@
+{
+  "description": "An invalid schedule is refused with the field.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "jobs.setField",
+    "params": {
+      "job": "reviews",
+      "field": "schedule",
+      "value": "61 * * * *"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "invalid_value",
+      "message": "Minute must be between 0 and 59.",
+      "field": "schedule"
+    }
+  }
+}

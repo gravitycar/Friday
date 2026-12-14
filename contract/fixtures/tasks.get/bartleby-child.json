@@ -1,0 +1,58 @@
+{
+  "description": "A child task with a Bartleby run shows the job commit and folder state.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.get",
+    "params": {
+      "task": "tk_fx7ka3pm4wre2cyb"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "task": {
+        "handle": "tk_fx7ka3pm4wre2cyb",
+        "name": "Fix threads ion!4702, null check",
+        "job": "mr-comments",
+        "job_name": "MR Comments",
+        "ref": "metarouter/ion!4702",
+        "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4702",
+        "status": "done-auto",
+        "created_by": "job",
+        "awaiting_approval": false,
+        "updated_at": "2026-12-13T17:55:00.000Z",
+        "notes_first_line": "Added the null check and pushed the branch.",
+        "actions": [
+          "open",
+          "resume"
+        ]
+      },
+      "description": "Fix the null check flagged on ion!4702.",
+      "notes": "Added the null check and pushed the branch.",
+      "cost_usd": 0.52,
+      "created_at": "2026-12-13T17:20:00.000Z",
+      "closed_at": "2026-12-13T17:55:00.000Z",
+      "parent": {
+        "handle": "tk_mc5ty2bn6kqw3zda",
+        "name": "MR Comments ion!4702, review threads",
+        "status": "done-auto"
+      },
+      "children": [],
+      "runs": [
+        {
+          "host": "bartleby",
+          "started_at": "2026-12-13T17:22:00.000Z",
+          "ended_at": "2026-12-13T17:55:00.000Z",
+          "cost_usd": 0.52,
+          "outcome": "done-auto",
+          "job_commit": "3f9a1c7d52b84e60a1d7c3b9e5f20486a7d1c9e3",
+          "job_folder_dirty": false
+        }
+      ],
+      "outward_actions": []
+    }
+  }
+}

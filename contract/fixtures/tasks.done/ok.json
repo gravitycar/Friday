@@ -1,0 +1,33 @@
+{
+  "description": "Done closes the task as done.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.done",
+    "params": {
+      "task": "tk_pl4nqcxr7mzk3fwa"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "handle": "tk_pl4nqcxr7mzk3fwa",
+      "name": "Pipelines ion!4657, failed unit tests",
+      "job": "pipelines",
+      "job_name": "Pipelines",
+      "ref": "metarouter/ion!4657",
+      "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4657",
+      "status": "done",
+      "created_by": "job",
+      "awaiting_approval": false,
+      "updated_at": "2026-12-14T15:50:00.000Z",
+      "notes_first_line": "Unit tests fail on the retry path; two fixes are possible.",
+      "actions": [
+        "open",
+        "resume"
+      ]
+    }
+  }
+}

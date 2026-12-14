@@ -1,0 +1,15 @@
+{
+  "description": "Another protocol version is refused and keeps the rid.",
+  "request_line": "{\"v\":2,\"rid\":\"r-1\",\"method\":\"engine.status\",\"params\":{}}",
+  "request_valid": false,
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "unsupported_version",
+      "message": "This engine speaks version 1 only.",
+      "field": null
+    }
+  }
+}

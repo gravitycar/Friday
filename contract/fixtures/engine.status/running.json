@@ -1,0 +1,29 @@
+{
+  "description": "The engine is running and offers Pause and Stop.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "engine.status",
+    "params": {}
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "api_version": 1,
+      "engine_version": "0.1.0",
+      "state": "running",
+      "usage_paused_until": null,
+      "controls": [
+        "pause",
+        "stop"
+      ],
+      "needs_me_count": 3,
+      "running": {
+        "mac": 1,
+        "bartleby": 0
+      }
+    }
+  }
+}

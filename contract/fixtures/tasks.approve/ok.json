@@ -1,0 +1,33 @@
+{
+  "description": "Approving an agent-created task clears its waiting flag.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.approve",
+    "params": {
+      "task": "tk_ad6hc5tqm2vy4rbe"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "handle": "tk_ad6hc5tqm2vy4rbe",
+      "name": "Ask Friday sc-47293, audit log export",
+      "job": "ad-hoc",
+      "job_name": "Ask Friday",
+      "ref": "sc-47293",
+      "ref_url": null,
+      "status": "new",
+      "created_by": "agent",
+      "awaiting_approval": false,
+      "updated_at": "2026-12-14T15:52:00.000Z",
+      "notes_first_line": "",
+      "actions": [
+        "dismiss",
+        "open"
+      ]
+    }
+  }
+}

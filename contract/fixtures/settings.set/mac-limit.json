@@ -1,0 +1,40 @@
+{
+  "description": "Changing the Mac run limit returns the settings.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "settings.set",
+    "params": {
+      "field": "run_limit_mac",
+      "value": 3
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "run_limits": {
+        "mac": 3
+      },
+      "checkout_path": "/Users/mike/projects/Friday",
+      "repos": [
+        {
+          "project": "metarouter/ion",
+          "default_branch": "master",
+          "test_only": false
+        },
+        {
+          "project": "metarouter/roost",
+          "default_branch": "master",
+          "test_only": false
+        },
+        {
+          "project": "metarouter/friday-tests",
+          "default_branch": "main",
+          "test_only": true
+        }
+      ]
+    }
+  }
+}

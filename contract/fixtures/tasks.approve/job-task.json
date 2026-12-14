@@ -1,0 +1,21 @@
+{
+  "description": "A job-created task has nothing to approve.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.approve",
+    "params": {
+      "task": "tk_pl4nqcxr7mzk3fwa"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_allowed",
+      "message": "Pipelines ion!4657, failed unit tests does not need approval.",
+      "field": null
+    }
+  }
+}

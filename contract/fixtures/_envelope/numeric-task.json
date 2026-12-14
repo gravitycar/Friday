@@ -1,0 +1,22 @@
+{
+  "description": "A numeric task id is refused; only handles are accepted.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.get",
+    "params": {
+      "task": 42
+    }
+  },
+  "request_valid": false,
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "task must be a task handle.",
+      "field": "/task"
+    }
+  }
+}

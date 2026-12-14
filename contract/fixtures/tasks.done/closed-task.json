@@ -1,0 +1,21 @@
+{
+  "description": "A closed task cannot be closed again.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.done",
+    "params": {
+      "task": "tk_rb2gs6vn3hdq7mxe"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_allowed",
+      "message": "Rebases roost!790, update from master is already closed.",
+      "field": null
+    }
+  }
+}

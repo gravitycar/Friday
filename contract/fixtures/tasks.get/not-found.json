@@ -1,0 +1,21 @@
+{
+  "description": "An unknown handle is not found.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.get",
+    "params": {
+      "task": "tk_zz2zz2zz2zz2zz2z"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_found",
+      "message": "No such task.",
+      "field": null
+    }
+  }
+}

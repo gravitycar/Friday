@@ -1,0 +1,46 @@
+{
+  "description": "Setting a field returns the whole job.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "jobs.setField",
+    "params": {
+      "job": "reviews",
+      "field": "model",
+      "value": "opus"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "key": "reviews",
+      "name": "Reviews",
+      "job_file": "/Users/mike/projects/Friday/jobs/reviews/job.md",
+      "folder": "/Users/mike/projects/Friday/jobs/reviews",
+      "settings": {
+        "enabled": true,
+        "mode": "dry-run",
+        "schedule": "*/15 * * * *",
+        "timezone": "America/Denver",
+        "model": "opus",
+        "budget_usd": 2
+      },
+      "editable_fields": [
+        "enabled",
+        "mode",
+        "schedule",
+        "timezone",
+        "model",
+        "budget_usd"
+      ],
+      "next_runs": [
+        "2026-12-14T16:15:00.000Z",
+        "2026-12-14T16:30:00.000Z",
+        "2026-12-14T16:45:00.000Z"
+      ],
+      "problem": null
+    }
+  }
+}

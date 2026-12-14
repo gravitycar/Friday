@@ -1,0 +1,29 @@
+{
+  "description": "Paused for usage: the reset time is set and only Pause and Stop are offered.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "engine.status",
+    "params": {}
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "api_version": 1,
+      "engine_version": "0.1.0",
+      "state": "paused_usage",
+      "usage_paused_until": "2026-12-14T19:00:00.000Z",
+      "controls": [
+        "pause",
+        "stop"
+      ],
+      "needs_me_count": 3,
+      "running": {
+        "mac": 0,
+        "bartleby": 0
+      }
+    }
+  }
+}

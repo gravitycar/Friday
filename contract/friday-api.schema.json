@@ -1,0 +1,1656 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ApiMessage",
+  "description": "Friday engine API. Transport: Unix domain socket, UTF-8 newline-delimited JSON, one object per line, at most 4 MiB per message, one response per request in order. Every message carries \"v\": 1. Keys are snake_case. Timestamps are UTC ISO-8601 with milliseconds. Tasks are addressed only by opaque handle; no property is named id. Results are computed by the engine: the app displays lists, buttons, controls, editable fields and next runs as given and never reorders, filters or derives them. Per-method result types: engine.status -> EngineStatus; engine.pause -> EngineStatus; engine.resume -> EngineStatus; engine.stop -> EngineStatus; tasks.needsMe -> TaskList; tasks.handled -> HandledList; tasks.get -> TaskDetail; tasks.done -> TaskRow; tasks.dismiss -> TaskRow; tasks.approve -> TaskRow; tasks.resumeCommand -> ResumeCommand; jobs.list -> JobList; jobs.checkField -> NextRuns; jobs.setField -> JobView; settings.get -> EngineSettings; settings.set -> EngineSettings.",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/ApiRequest"
+    },
+    {
+      "$ref": "#/definitions/ApiResponse"
+    }
+  ],
+  "definitions": {
+    "Timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "description": "UTC with milliseconds, exactly the output of JavaScript Date.toISOString().",
+      "title": "Timestamp"
+    },
+    "TaskHandle": {
+      "type": "string",
+      "pattern": "^tk_[a-z2-7]{16}$",
+      "description": "Opaque task handle. Never the numeric task id, and never shown to Mike.",
+      "title": "TaskHandle"
+    },
+    "JobKey": {
+      "type": "string",
+      "enum": [
+        "reviews",
+        "mr-comments",
+        "pipelines",
+        "rebases",
+        "ad-hoc"
+      ],
+      "title": "JobKey"
+    },
+    "TaskStatus": {
+      "type": "string",
+      "enum": [
+        "new",
+        "in progress",
+        "needs feedback",
+        "done-auto",
+        "done",
+        "cancelled"
+      ],
+      "title": "TaskStatus"
+    },
+    "CreatedBy": {
+      "type": "string",
+      "enum": [
+        "job",
+        "mike",
+        "agent"
+      ],
+      "title": "CreatedBy"
+    },
+    "Host": {
+      "type": "string",
+      "enum": [
+        "mac",
+        "bartleby"
+      ],
+      "title": "Host"
+    },
+    "ItemAction": {
+      "type": "string",
+      "enum": [
+        "done",
+        "dismiss",
+        "approve",
+        "open",
+        "resume"
+      ],
+      "title": "ItemAction"
+    },
+    "OutwardAction": {
+      "type": "string",
+      "enum": [
+        "reply_to_thread",
+        "resolve_thread",
+        "award_emoji",
+        "post_review_note",
+        "post_mr_comment",
+        "retry_job",
+        "rebase_mr",
+        "push_branch",
+        "force_push_branch"
+      ],
+      "title": "OutwardAction"
+    },
+    "ActionResult": {
+      "type": "string",
+      "enum": [
+        "done",
+        "would",
+        "refused"
+      ],
+      "title": "ActionResult"
+    },
+    "JobMode": {
+      "type": "string",
+      "enum": [
+        "dry-run",
+        "live"
+      ],
+      "title": "JobMode"
+    },
+    "JobField": {
+      "type": "string",
+      "enum": [
+        "enabled",
+        "mode",
+        "schedule",
+        "timezone",
+        "model",
+        "budget_usd"
+      ],
+      "title": "JobField"
+    },
+    "EngineState": {
+      "type": "string",
+      "enum": [
+        "running",
+        "paused",
+        "stopped",
+        "paused_usage"
+      ],
+      "title": "EngineState"
+    },
+    "EngineControl": {
+      "type": "string",
+      "enum": [
+        "pause",
+        "resume",
+        "stop"
+      ],
+      "title": "EngineControl"
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "bad_request",
+        "unsupported_version",
+        "unknown_method",
+        "not_found",
+        "not_allowed",
+        "invalid_value",
+        "engine_error"
+      ],
+      "title": "ErrorCode"
+    },
+    "MethodName": {
+      "type": "string",
+      "enum": [
+        "engine.status",
+        "engine.pause",
+        "engine.resume",
+        "engine.stop",
+        "tasks.needsMe",
+        "tasks.handled",
+        "tasks.get",
+        "tasks.done",
+        "tasks.dismiss",
+        "tasks.approve",
+        "tasks.resumeCommand",
+        "jobs.list",
+        "jobs.checkField",
+        "jobs.setField",
+        "settings.get",
+        "settings.set"
+      ],
+      "description": "Every method the engine serves. Rules for each method are in the description of its params and result definitions.",
+      "title": "MethodName"
+    },
+    "TaskRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/definitions/TaskHandle"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "job": {
+          "$ref": "#/definitions/JobKey"
+        },
+        "job_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string"
+        },
+        "ref_url": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^(https|file)://"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/definitions/TaskStatus"
+        },
+        "created_by": {
+          "$ref": "#/definitions/CreatedBy"
+        },
+        "awaiting_approval": {
+          "type": "boolean",
+          "description": "True for an agent-created task Mike has not approved yet."
+        },
+        "updated_at": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "notes_first_line": {
+          "type": "string"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemAction"
+          },
+          "uniqueItems": true,
+          "description": "Buttons for this row, computed by the engine; display as given and never derive them in the app."
+        }
+      },
+      "required": [
+        "handle",
+        "name",
+        "job",
+        "job_name",
+        "ref",
+        "ref_url",
+        "status",
+        "created_by",
+        "awaiting_approval",
+        "updated_at",
+        "notes_first_line",
+        "actions"
+      ],
+      "description": "One row in a task list. Every field is computed by the engine; the app must not reorder, filter or derive them.",
+      "title": "TaskRow"
+    },
+    "TaskLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "$ref": "#/definitions/TaskHandle"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/definitions/TaskStatus"
+        }
+      },
+      "required": [
+        "handle",
+        "name",
+        "status"
+      ],
+      "title": "TaskLink"
+    },
+    "RunSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/definitions/Host"
+        },
+        "started_at": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "ended_at": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost_usd": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job_commit": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job_folder_dirty": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "host",
+        "started_at",
+        "ended_at",
+        "cost_usd",
+        "outcome",
+        "job_commit",
+        "job_folder_dirty"
+      ],
+      "title": "RunSummary"
+    },
+    "ActionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "action": {
+          "$ref": "#/definitions/OutwardAction"
+        },
+        "target": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/definitions/ActionResult"
+        },
+        "reason": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_started_at": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "at",
+        "action",
+        "target",
+        "result",
+        "reason",
+        "run_started_at"
+      ],
+      "title": "ActionRecord"
+    },
+    "TaskDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "$ref": "#/definitions/TaskRow"
+        },
+        "description": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "created_at": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "closed_at": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/TaskLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TaskLink"
+          }
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RunSummary"
+          },
+          "description": "Oldest first."
+        },
+        "outward_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionRecord"
+          },
+          "description": "Oldest first."
+        }
+      },
+      "required": [
+        "task",
+        "description",
+        "notes",
+        "cost_usd",
+        "created_at",
+        "closed_at",
+        "parent",
+        "children",
+        "runs",
+        "outward_actions"
+      ],
+      "title": "TaskDetail"
+    },
+    "ResumeCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/definitions/Host"
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One shell line for Terminal to run."
+        }
+      },
+      "required": [
+        "host",
+        "command"
+      ],
+      "title": "ResumeCommand"
+    },
+    "EngineStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "api_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "engine_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/definitions/EngineState"
+        },
+        "usage_paused_until": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EngineControl"
+          },
+          "uniqueItems": true,
+          "description": "Controls the app offers for this state, computed by the engine."
+        },
+        "needs_me_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "running": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mac": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bartleby": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "mac",
+            "bartleby"
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "engine_version",
+        "state",
+        "usage_paused_until",
+        "controls",
+        "needs_me_count",
+        "running"
+      ],
+      "title": "EngineStatus"
+    },
+    "JobFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "$ref": "#/definitions/JobMode"
+        },
+        "schedule": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timezone": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "budget_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "enabled",
+        "mode",
+        "schedule",
+        "timezone",
+        "model",
+        "budget_usd"
+      ],
+      "title": "JobFields"
+    },
+    "JobProblem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "field": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "line": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "using_last_good": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "field",
+        "line",
+        "message",
+        "using_last_good"
+      ],
+      "title": "JobProblem"
+    },
+    "JobView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/definitions/JobKey"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "job_file": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/definitions/JobFields"
+        },
+        "editable_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/JobField"
+          },
+          "uniqueItems": true,
+          "description": "Fields the app may offer for editing, computed by the engine."
+        },
+        "next_runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Timestamp"
+          },
+          "maxItems": 3,
+          "description": "Empty when the job is disabled or unscheduled."
+        },
+        "problem": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/JobProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "job_file",
+        "folder",
+        "settings",
+        "editable_fields",
+        "next_runs",
+        "problem"
+      ],
+      "description": "Read from the job folder on every call; there is no store-backed copy.",
+      "title": "JobView"
+    },
+    "RepoView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default_branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "test_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "default_branch",
+        "test_only"
+      ],
+      "title": "RepoView"
+    },
+    "EngineSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mac": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            }
+          },
+          "required": [
+            "mac"
+          ]
+        },
+        "checkout_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoView"
+          },
+          "description": "Read-only."
+        }
+      },
+      "required": [
+        "run_limits",
+        "checkout_path",
+        "repos"
+      ],
+      "title": "EngineSettings"
+    },
+    "JobFieldChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "$ref": "#/definitions/JobKey"
+            },
+            "field": {
+              "type": "string",
+              "const": "enabled"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "job",
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "$ref": "#/definitions/JobKey"
+            },
+            "field": {
+              "type": "string",
+              "const": "mode"
+            },
+            "value": {
+              "$ref": "#/definitions/JobMode"
+            }
+          },
+          "required": [
+            "job",
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "$ref": "#/definitions/JobKey"
+            },
+            "field": {
+              "type": "string",
+              "const": "schedule"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "job",
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "$ref": "#/definitions/JobKey"
+            },
+            "field": {
+              "type": "string",
+              "const": "timezone"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "job",
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "$ref": "#/definitions/JobKey"
+            },
+            "field": {
+              "type": "string",
+              "const": "model"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "job",
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "$ref": "#/definitions/JobKey"
+            },
+            "field": {
+              "type": "string",
+              "const": "budget_usd"
+            },
+            "value": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "job",
+            "field",
+            "value"
+          ]
+        }
+      ],
+      "description": "Exactly the six editable job fields. There is no profile, action or command-line field.",
+      "title": "JobFieldChange"
+    },
+    "EngineSettingChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "run_limit_mac"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "checkout_path"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        }
+      ],
+      "title": "EngineSettingChange"
+    },
+    "ApiError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "field": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "field"
+      ],
+      "title": "ApiError"
+    },
+    "EmptyParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "title": "EmptyParams"
+    },
+    "TaskRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "$ref": "#/definitions/TaskHandle"
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "title": "TaskRef"
+    },
+    "HandledQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "to": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "search": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [],
+      "description": "The engine defaults the range to the last 7 days. Matching is a case-insensitive name substring. Results are done-auto only, newest first.",
+      "title": "HandledQuery"
+    },
+    "TaskList": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TaskRow"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "description": "Newest first; display as given.",
+      "title": "TaskList"
+    },
+    "HandledList": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "to": {
+          "$ref": "#/definitions/Timestamp"
+        },
+        "search": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TaskRow"
+          }
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "search",
+        "items"
+      ],
+      "title": "HandledList"
+    },
+    "JobList": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/JobView"
+          },
+          "description": "Registry order."
+        }
+      },
+      "required": [
+        "jobs"
+      ],
+      "title": "JobList"
+    },
+    "NextRuns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "next_runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Timestamp"
+          },
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "next_runs"
+      ],
+      "title": "NextRuns"
+    },
+    "RequestEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer",
+          "const": 1
+        },
+        "rid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "v",
+        "rid",
+        "method",
+        "params"
+      ],
+      "title": "RequestEnvelope"
+    },
+    "ApiRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "engine.status"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "engine.pause"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "engine.resume"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "engine.stop"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.needsMe"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.handled"
+            },
+            "params": {
+              "$ref": "#/definitions/HandledQuery"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.get"
+            },
+            "params": {
+              "$ref": "#/definitions/TaskRef"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.done"
+            },
+            "params": {
+              "$ref": "#/definitions/TaskRef"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.dismiss"
+            },
+            "params": {
+              "$ref": "#/definitions/TaskRef"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.approve"
+            },
+            "params": {
+              "$ref": "#/definitions/TaskRef"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "tasks.resumeCommand"
+            },
+            "params": {
+              "$ref": "#/definitions/TaskRef"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "jobs.list"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "jobs.checkField"
+            },
+            "params": {
+              "$ref": "#/definitions/JobFieldChange"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "jobs.setField"
+            },
+            "params": {
+              "$ref": "#/definitions/JobFieldChange"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "settings.get"
+            },
+            "params": {
+              "$ref": "#/definitions/EmptyParams"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "method": {
+              "type": "string",
+              "const": "settings.set"
+            },
+            "params": {
+              "$ref": "#/definitions/EngineSettingChange"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "method",
+            "params"
+          ]
+        }
+      ],
+      "title": "ApiRequest"
+    },
+    "ApiResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "result": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "ok",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "v": {
+              "type": "integer",
+              "const": 1
+            },
+            "rid": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ok": {
+              "type": "boolean",
+              "const": false
+            },
+            "error": {
+              "$ref": "#/definitions/ApiError"
+            }
+          },
+          "required": [
+            "v",
+            "rid",
+            "ok",
+            "error"
+          ]
+        }
+      ],
+      "title": "ApiResponse"
+    }
+  }
+}

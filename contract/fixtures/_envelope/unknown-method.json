@@ -1,0 +1,14 @@
+{
+  "description": "An unknown method is refused.",
+  "request_line": "{\"v\":1,\"rid\":\"r-1\",\"method\":\"tasks.merge\",\"params\":{}}",
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "unknown_method",
+      "message": "No such method: tasks.merge.",
+      "field": null
+    }
+  }
+}

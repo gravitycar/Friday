@@ -1,0 +1,22 @@
+{
+  "description": "A checkout path that does not exist is refused.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "settings.set",
+    "params": {
+      "field": "checkout_path",
+      "value": "/Users/mike/projects/Nowhere"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "invalid_value",
+      "message": "That folder does not exist.",
+      "field": "checkout_path"
+    }
+  }
+}

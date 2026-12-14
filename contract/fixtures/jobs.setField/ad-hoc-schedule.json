@@ -1,0 +1,23 @@
+{
+  "description": "Ask Friday has no schedule to set.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "jobs.setField",
+    "params": {
+      "job": "ad-hoc",
+      "field": "schedule",
+      "value": "0 * * * *"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_allowed",
+      "message": "Ask Friday runs on demand and has no schedule.",
+      "field": "schedule"
+    }
+  }
+}

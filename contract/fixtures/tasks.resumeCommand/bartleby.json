@@ -1,0 +1,20 @@
+{
+  "description": "A Bartleby run resumes over ssh.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.resumeCommand",
+    "params": {
+      "task": "tk_fx7ka3pm4wre2cyb"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "host": "bartleby",
+      "command": "ssh -t bartleby 'sudo -u quickwin -H bash -lc \"cd /home/quickwin/work/ion-4702 && claude --resume 0b8d6e21-4a7f-4c93-b5e8-1f2a3d4c5b60\"'"
+    }
+  }
+}

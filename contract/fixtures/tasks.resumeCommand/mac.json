@@ -1,0 +1,20 @@
+{
+  "description": "A Mac run resumes in its working folder.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.resumeCommand",
+    "params": {
+      "task": "tk_pl4nqcxr7mzk3fwa"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "host": "mac",
+      "command": "cd '/Users/mike/work/ion-4657' && claude --resume '7c1e4a52-9d3b-4f60-8a17-2b5c9e0d4f13'"
+    }
+  }
+}

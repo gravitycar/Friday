@@ -1,0 +1,32 @@
+{
+  "description": "Dismiss closes the task as cancelled.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "tasks.dismiss",
+    "params": {
+      "task": "tk_rv3wz7kd2qe5nxpa"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "handle": "tk_rv3wz7kd2qe5nxpa",
+      "name": "Ready for your approval: roost!812",
+      "job": "reviews",
+      "job_name": "Reviews",
+      "ref": "metarouter/roost!812",
+      "ref_url": "https://gitlab.com/metarouter/roost/-/merge_requests/812",
+      "status": "cancelled",
+      "created_by": "job",
+      "awaiting_approval": false,
+      "updated_at": "2026-12-14T15:51:00.000Z",
+      "notes_first_line": "Review finished with no blocking findings.",
+      "actions": [
+        "open"
+      ]
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "description": "Checking a schedule returns the next three runs without writing.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "jobs.checkField",
+    "params": {
+      "job": "reviews",
+      "field": "schedule",
+      "value": "0 */2 * * *"
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "next_runs": [
+        "2026-12-14T18:00:00.000Z",
+        "2026-12-14T20:00:00.000Z",
+        "2026-12-14T22:00:00.000Z"
+      ]
+    }
+  }
+}
