@@ -61,15 +61,20 @@ export class RateGate {
   }
 
   async wait(signal?: AbortSignal): Promise<void> {
-    if (this.until === null) return;
-    const target = this.until;
-    const remaining = target - this.now();
-    if (remaining <= 0) {
-      if (this.until === target) this.until = null;
-      return;
+    for (;;) {
+      const target = this.until;
+      if (target === null) return;
+      const remaining = target - this.now();
+      if (remaining <= 0) {
+        if (this.until === target) this.until = null;
+        return;
+      }
+      if (remaining > this.maxInlineWaitMs) throw new GitLabRateLimitedError(new Date(target));
+      await this.sleep(remaining, signal);
+      if (this.until === target) {
+        this.until = null;
+        return;
+      }
     }
-    if (remaining > this.maxInlineWaitMs) throw new GitLabRateLimitedError(new Date(target));
-    await this.sleep(remaining, signal);
-    if (this.until !== null && this.until <= target) this.until = null;
   }
 }

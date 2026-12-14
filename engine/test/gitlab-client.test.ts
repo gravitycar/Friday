@@ -174,3 +174,42 @@ describe('queries', () => {
     assert.equal(fake.writes().length, 0);
   });
 });
+
+describe('rate gate sharing', () => {
+  it('holds a second call inside the block window until the unblock time', async () => {
+    const { gate, sleeps } = clock();
+    gate.blockFor(5000);
+    const fake = new FakeGitLab([['GET ^user$', () => ({ id: 1 })]]);
+    await fakeClient(fake, { gate }).get('user');
+    assert.deepEqual(sleeps, [5000]);
+    assert.equal(fake.calls.length, 1);
+  });
+  it('waits for the HTTP-date Retry-After', async () => {
+    const { gate, sleeps } = clock();
+    let n = 0;
+    const date = new Date(1_000_000 + 9000).toUTCString();
+    const fake = new FakeGitLab([
+      ['GET ^user$', () => (n++ === 0 ? FakeGitLab.reply(429, '', { 'retry-after': date }) : {})],
+    ]);
+    await fakeClient(fake, { gate }).get('user');
+    assert.equal(sleeps.length, 1);
+    assert.ok(sleeps[0] !== undefined && sleeps[0] >= 8000 && sleeps[0] <= 9000);
+  });
+  it('keeps waiting when another call extends the block during the sleep', async () => {
+    let now = 0;
+    const slept: number[] = [];
+    const gate = new RateGate({
+      now: () => now,
+      sleep: (ms) => {
+        slept.push(ms);
+        now += ms;
+        if (slept.length === 1) gate.blockFor(4000);
+        return Promise.resolve();
+      },
+    });
+    gate.blockFor(1000);
+    await gate.wait();
+    assert.deepEqual(slept, [1000, 4000]);
+    assert.equal(gate.blockedUntil(), null);
+  });
+});

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { runCommand, type ExecResult } from '../exec.js';
 
 export type TokenKind = 'gitlab' | 'shortcut';
@@ -73,6 +74,9 @@ export class KeychainTokenStore implements TokenStore {
   constructor(opts: KeychainTokenStoreOptions = {}) {
     if (opts.keychain !== undefined && /["\n\r]/.test(opts.keychain)) {
       throw new Error('The keychain path must not contain a quote or a line break');
+    }
+    if (opts.keychain !== undefined && !fs.existsSync(opts.keychain)) {
+      throw new Error(`The keychain ${opts.keychain} does not exist`);
     }
     this.keychain = opts.keychain;
     this.run = opts.run ?? runCommand;

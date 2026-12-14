@@ -97,6 +97,15 @@ describe('memory token store and git auth', () => {
 const sh = (args: string[]): Promise<ExecResult> => runCommand('/usr/bin/security', args, { timeoutMs: 20_000 });
 const keychainOk = process.platform === 'darwin' && existsSync('/usr/bin/security');
 
+describe('keychain path check', () => {
+  it('refuses a keychain path that does not exist without running security', () => {
+    assert.throws(
+      () => new KeychainTokenStore({ keychain: '/nonexistent/friday-test.keychain-db', run: () => assert.fail('ran') }),
+      /does not exist/,
+    );
+  });
+});
+
 describe('real keychain round trip', { skip: keychainOk ? false : 'needs macOS /usr/bin/security' }, () => {
   it('writes, reads and replaces a token in a scratch keychain only', async (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'friday-kc-'));
