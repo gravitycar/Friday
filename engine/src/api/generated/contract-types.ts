@@ -296,6 +296,7 @@ target: string
 result: ActionResult
 reason: (string | null)
 run_started_at: (Timestamp | null)
+detail: (string | null)
 }
 /**
  * This interface was referenced by `ApiContract`'s JSON-Schema
@@ -383,7 +384,7 @@ key: JobKey
 name: string
 job_file: string
 folder: string
-settings: JobFields
+settings: (JobFields | null)
 /**
  * Fields the app may offer for editing, computed by the engine.
  */

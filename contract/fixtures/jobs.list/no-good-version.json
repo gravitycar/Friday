@@ -1,0 +1,142 @@
+{
+  "description": "A job with no good version has no settings and no next runs, but can still be repaired from Settings.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "jobs.list",
+    "params": {}
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "jobs": [
+        {
+          "key": "reviews",
+          "name": "Reviews",
+          "job_file": "/Users/mike/projects/Friday/jobs/reviews/job.md",
+          "folder": "/Users/mike/projects/Friday/jobs/reviews",
+          "settings": null,
+          "editable_fields": [
+            "enabled",
+            "mode",
+            "schedule",
+            "timezone",
+            "model",
+            "budget_usd"
+          ],
+          "next_runs": [],
+          "problem": {
+            "file": "/Users/mike/projects/Friday/jobs/reviews/job.md",
+            "field": "schedule",
+            "line": 4,
+            "message": "The schedule has 6 fields; use 5.",
+            "using_last_good": false
+          }
+        },
+        {
+          "key": "mr-comments",
+          "name": "MR Comments",
+          "job_file": "/Users/mike/projects/Friday/jobs/mr-comments/job.md",
+          "folder": "/Users/mike/projects/Friday/jobs/mr-comments",
+          "settings": {
+            "enabled": true,
+            "mode": "live",
+            "schedule": "*/15 * * * *",
+            "timezone": "America/Denver",
+            "model": "sonnet",
+            "budget_usd": 3
+          },
+          "editable_fields": [
+            "enabled",
+            "mode",
+            "schedule",
+            "timezone",
+            "model",
+            "budget_usd"
+          ],
+          "next_runs": [
+            "2026-12-14T16:15:00.000Z",
+            "2026-12-14T16:30:00.000Z",
+            "2026-12-14T16:45:00.000Z"
+          ],
+          "problem": null
+        },
+        {
+          "key": "pipelines",
+          "name": "Pipelines",
+          "job_file": "/Users/mike/projects/Friday/jobs/pipelines/job.md",
+          "folder": "/Users/mike/projects/Friday/jobs/pipelines",
+          "settings": {
+            "enabled": true,
+            "mode": "dry-run",
+            "schedule": "*/30 * * * *",
+            "timezone": "America/Denver",
+            "model": "sonnet",
+            "budget_usd": 2
+          },
+          "editable_fields": [
+            "enabled",
+            "mode",
+            "schedule",
+            "timezone",
+            "model",
+            "budget_usd"
+          ],
+          "next_runs": [
+            "2026-12-14T16:30:00.000Z",
+            "2026-12-14T17:00:00.000Z",
+            "2026-12-14T17:30:00.000Z"
+          ],
+          "problem": null
+        },
+        {
+          "key": "rebases",
+          "name": "Rebases",
+          "job_file": "/Users/mike/projects/Friday/jobs/rebases/job.md",
+          "folder": "/Users/mike/projects/Friday/jobs/rebases",
+          "settings": {
+            "enabled": false,
+            "mode": "dry-run",
+            "schedule": "0 * * * *",
+            "timezone": "America/Denver",
+            "model": "sonnet",
+            "budget_usd": 1.5
+          },
+          "editable_fields": [
+            "enabled",
+            "mode",
+            "schedule",
+            "timezone",
+            "model",
+            "budget_usd"
+          ],
+          "next_runs": [],
+          "problem": null
+        },
+        {
+          "key": "ad-hoc",
+          "name": "Ask Friday",
+          "job_file": "/Users/mike/projects/Friday/jobs/ad-hoc/job.md",
+          "folder": "/Users/mike/projects/Friday/jobs/ad-hoc",
+          "settings": {
+            "enabled": null,
+            "mode": "dry-run",
+            "schedule": null,
+            "timezone": null,
+            "model": "opus",
+            "budget_usd": 5
+          },
+          "editable_fields": [
+            "mode",
+            "model",
+            "budget_usd"
+          ],
+          "next_runs": [],
+          "problem": null
+        }
+      ]
+    }
+  }
+}

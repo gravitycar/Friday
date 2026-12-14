@@ -1,4 +1,7 @@
 import type { Host } from './api/contract.js';
+import { createHandlers } from './api/handlers.js';
+import type { BartlebyResumeTarget } from './api/resume.js';
+import { ApiServer } from './api/server.js';
 import { createActionGate } from './actions/gate.js';
 import type { ActionGate } from './actions/gate.js';
 import { KeychainTokenStore } from './credentials/tokens.js';
@@ -49,6 +52,7 @@ export interface EngineContext {
   bindings: RunBindings;
   queue: RunQueue;
   controls: EngineControls;
+  api: ApiServer | null;
 }
 
 export interface EngineOptions {
@@ -64,6 +68,7 @@ export interface EngineOptions {
   claudeBin?: string | null;
   mcpLaunch?: McpLaunch | null;
   launchers?: Partial<Record<Host, HostLauncher>>;
+  api?: { socketPath?: string; bartleby?: BartlebyResumeTarget } | false;
 }
 
 export interface EngineHandle {
@@ -210,6 +215,29 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
     queue.start();
     undo.push({ name: 'stop the run queue', run: () => queue.stop() });
 
+    let api: ApiServer | null = null;
+    if (opts.api !== false) {
+      api = new ApiServer({
+        handlers: createHandlers({
+          store,
+          jobs,
+          settings,
+          clock,
+          log: log.child('api'),
+          queue,
+          controls,
+          folders: workspace.folders,
+          ...(opts.api?.bartleby === undefined ? {} : { bartleby: opts.api.bartleby }),
+        }),
+        log: log.child('api'),
+        ...(opts.api?.socketPath === undefined ? {} : { socketPath: opts.api.socketPath }),
+      });
+      const server = api;
+      await server.start();
+      const queueStep = undo.findIndex((s) => s.name === 'stop the run queue');
+      undo.splice(queueStep, 0, { name: 'stop the api server', run: () => server.stop() });
+    }
+
     const context: EngineContext = {
       log,
       clock,
@@ -226,6 +254,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       bindings,
       queue,
       controls,
+      api,
     };
     log.info('engine started');
     return { context, stop: (reason = 'stop requested') => stopAll(reason) };

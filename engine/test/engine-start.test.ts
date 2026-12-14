@@ -5,7 +5,9 @@ import { afterEach, describe, it } from 'node:test';
 import { MemoryTokenStore } from '../src/credentials/tokens.js';
 import { startEngine } from '../src/engine.js';
 import { createLogger } from '../src/log.js';
-import { runFilesRoot } from '../src/paths.js';
+import { EngineClient } from '../src/api/client.js';
+import { ApiSocketInUseError } from '../src/api/errors.js';
+import { apiSocketPath, runFilesRoot } from '../src/paths.js';
 import { RETRY_NOTE } from '../src/queue/recovery.js';
 import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
 import { FakeClock } from './support/fake-clock.js';
@@ -173,5 +175,51 @@ describe('startEngine', () => {
     handle.context.queue.wake();
     await stopping;
     assert.equal(mac.requests.length, 0);
+  });
+  it('creates the API socket at start, serves status over it, and removes it at stop', async () => {
+    const { opts } = await options();
+    const handle = await startEngine(opts);
+    const sock = apiSocketPath();
+    assert.ok(fs.lstatSync(sock).isSocket());
+    assert.equal(fs.statSync(sock).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(sock)).mode & 0o777, 0o700);
+    assert.equal(handle.context.api?.socketPath, sock);
+    const client = new EngineClient({ socketPath: sock, timeoutMs: 5_000 });
+    const status = await client.call('engine.status', {});
+    assert.equal(status.state, 'running');
+    await client.close();
+    await handle.stop('test');
+    assert.equal(fs.existsSync(sock), false);
+  });
+
+  it('leaves a connected client unable to reach the engine once it has stopped', async () => {
+    const { opts } = await options();
+    const handle = await startEngine(opts);
+    const client = new EngineClient({ socketPath: apiSocketPath(), timeoutMs: 2_000 });
+    await client.call('engine.status', {});
+    await handle.stop('test');
+    await assert.rejects(client.call('engine.status', {}));
+    await client.close();
+  });
+
+  it('opens no socket when the API is turned off', async () => {
+    const { opts } = await options();
+    const handle = await startEngine({ ...opts, api: false });
+    assert.equal(handle.context.api, null);
+    assert.equal(fs.existsSync(apiSocketPath()), false);
+    await handle.stop('test');
+  });
+
+  it('removes a stale socket at start and refuses to start over a path that is not a socket', async () => {
+    const { opts } = await options();
+    const sock = apiSocketPath();
+    fs.mkdirSync(path.dirname(sock), { recursive: true });
+    fs.writeFileSync(sock, 'not a socket');
+    await assert.rejects(startEngine(opts), ApiSocketInUseError);
+    assert.equal(fs.readFileSync(sock, 'utf8'), 'not a socket');
+    fs.rmSync(sock);
+    const handle = await startEngine(opts);
+    assert.ok(fs.lstatSync(sock).isSocket());
+    await handle.stop('test');
   });
 });

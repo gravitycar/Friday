@@ -61,7 +61,8 @@
           "target": "metarouter/ion!4702 thread 1",
           "result": "done",
           "reason": null,
-          "run_started_at": "2026-12-13T17:30:00.000Z"
+          "run_started_at": "2026-12-13T17:30:00.000Z",
+          "detail": null
         },
         {
           "at": "2026-12-13T17:44:00.000Z",
@@ -69,7 +70,8 @@
           "target": "metarouter/ion!4702 thread 2",
           "result": "would",
           "reason": "The job is in dry-run mode.",
-          "run_started_at": "2026-12-13T17:30:00.000Z"
+          "run_started_at": "2026-12-13T17:30:00.000Z",
+          "detail": null
         }
       ]
     }

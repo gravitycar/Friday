@@ -1,0 +1,66 @@
+import type { ApiError } from './contract.js';
+import {
+  EngineSettingsError,
+  InvalidJobValueError,
+  JobFieldNotEditableError,
+  JobFileChangedError,
+  JobFileFormatError,
+  JobFileInvalidError,
+} from '../jobs/errors.js';
+import type { Logger } from '../log.js';
+import { EngineControlNotAllowedError } from '../queue/errors.js';
+import { EngineSettingsUnavailableError } from '../scheduler/errors.js';
+import {
+  ClosedTaskError,
+  NotAwaitingApprovalError,
+  ParentHasOpenChildrenError,
+  TaskNotFoundError,
+} from '../store/index.js';
+
+export type RefusalCode = 'not_found' | 'not_allowed' | 'invalid_value' | 'engine_error';
+
+export class ApiRefusal extends Error {
+  constructor(
+    readonly code: RefusalCode,
+    message: string,
+    readonly field: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+export class ApiSocketInUseError extends Error {}
+
+export const UNEXPECTED_MESSAGE = "Friday's engine hit an unexpected error. The engine log has the details.";
+
+function refusal(code: RefusalCode, message: string, field: string | null = null): ApiError {
+  return { code, message, field };
+}
+
+export function toApiError(err: unknown, log: Logger): ApiError {
+  if (err instanceof ApiRefusal) return refusal(err.code, err.message, err.field);
+  if (err instanceof TaskNotFoundError) return refusal('not_found', 'Friday has no such task.');
+  if (
+    err instanceof ClosedTaskError ||
+    err instanceof NotAwaitingApprovalError ||
+    err instanceof ParentHasOpenChildrenError ||
+    err instanceof EngineControlNotAllowedError ||
+    err instanceof JobFieldNotEditableError
+  ) {
+    return refusal('not_allowed', err.message);
+  }
+  if (err instanceof JobFileChangedError) return refusal('not_allowed', err.message);
+  if (err instanceof InvalidJobValueError) return refusal('invalid_value', err.message, err.field);
+  if (err instanceof JobFileInvalidError) {
+    const first = err.problems[0];
+    const text = err.problems.map((p) => (p.line === null ? p.message : `line ${p.line}: ${p.message}`)).join('; ');
+    return refusal('invalid_value', text === '' ? err.message : text, first?.field ?? null);
+  }
+  if (err instanceof JobFileFormatError) return refusal('invalid_value', err.message, err.field);
+  if (err instanceof EngineSettingsError) return refusal('invalid_value', err.message, err.field);
+  if (err instanceof EngineSettingsUnavailableError) {
+    return refusal('engine_error', err.message);
+  }
+  log.error('api handler failed', { error: err, stack: err instanceof Error ? err.stack : undefined });
+  return refusal('engine_error', UNEXPECTED_MESSAGE);
+}

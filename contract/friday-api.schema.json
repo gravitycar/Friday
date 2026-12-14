@@ -377,6 +377,16 @@
               "type": "null"
             }
           ]
+        },
+        "detail": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -385,7 +395,8 @@
         "target",
         "result",
         "reason",
-        "run_started_at"
+        "run_started_at",
+        "detail"
       ],
       "title": "ActionRecord"
     },
@@ -668,7 +679,14 @@
           "type": "string"
         },
         "settings": {
-          "$ref": "#/definitions/JobFields"
+          "oneOf": [
+            {
+              "$ref": "#/definitions/JobFields"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "editable_fields": {
           "type": "array",
