@@ -160,7 +160,6 @@ const REFUSED_LONG_OPTIONS: readonly string[] = [
   '--textconv',
   '--ignore-revs-file',
 ];
-const REFUSED_SHORT_OPTIONS: readonly string[] = ['-C', '-c', '-O'];
 
 function insideDir(candidate: string, root: string): boolean {
   const rel = path.relative(root, candidate);
@@ -228,8 +227,10 @@ export function checkReaderBash(command: string, cwd: string, cfg: GuardConfig):
         const hit = REFUSED_LONG_OPTIONS.find((o) => o === name || (bare.length >= 2 && o.startsWith(name)));
         if (hit) return `Reviews may not use the git option ${hit}.`;
       } else {
-        const hit = REFUSED_SHORT_OPTIONS.find((o) => name.startsWith(o));
-        if (hit) return `Reviews may not use the git option ${hit}.`;
+        const bundled = /^-([A-Za-z]*)([CcOS])/.exec(name);
+        const letter = bundled?.[2];
+        if (letter && (letter !== 'S' || tokens[1] === 'blame'))
+          return `Reviews may not use the git option -${letter}.`;
       }
       if (eq !== -1) pathLike = t.slice(eq + 1);
     } else pathLike = t;
@@ -298,7 +299,7 @@ export function checkToolCall(input: HookInput, cfg: GuardConfig, ctx: CheckCont
 
 function branchIn(cwd: string | undefined): string | null {
   if (!cwd) return null;
-  const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', timeout: 5000 });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -353,16 +354,17 @@ export async function main(argv: string[]): Promise<number> {
       throw new Error('hook input must be an object');
     const input = parsed as HookInput;
     const reason = checkToolCall(input, cfg, { currentBranch: () => branchIn(input.cwd) });
-    if (reason)
-      process.stdout.write(
-        JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'deny',
-            permissionDecisionReason: reason,
-          },
-        }),
-      );
+    process.stdout.write(
+      reason
+        ? JSON.stringify({
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              permissionDecision: 'deny',
+              permissionDecisionReason: reason,
+            },
+          })
+        : '{}',
+    );
     return 0;
   } catch (e) {
     process.stderr.write(`Friday's merge guard failed: ${(e as Error).message}\n`);

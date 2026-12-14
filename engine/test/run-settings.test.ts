@@ -145,7 +145,7 @@ test('wrapper turns a failing guard into exit 2 and a missing config into exit 2
   const ok = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git log' }, cwd: path.join(root, 'work') }),
   });
-  assert.deepEqual([ok.code, ok.stdout], [0, '']);
+  assert.deepEqual([ok.code, ok.stdout], [0, '{}\n']);
   const denied = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: MERGE_LINE } }),
   });
@@ -166,7 +166,10 @@ test('validateRunFiles collects every problem', async () => {
   s.permissions.allow.push('Bash', 'Bash(curl --foo)');
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(s));
   fs.writeFileSync(path.join(dir, 'guard-config.json'), '{}');
-  fs.writeFileSync(path.join(dir, 'merge-guard.sh'), '#!/bin/sh\n\'/nonexistent/node\' "$HERE/merge-guard.mjs"\n');
+  fs.writeFileSync(
+    path.join(dir, 'merge-guard.sh'),
+    '#!/bin/sh\nOUT=$(\'/nonexistent/node\' "$HERE/merge-guard.mjs")\n',
+  );
   await assert.rejects(validateRunFiles(dir, expected), (e: unknown) => {
     assert.ok(e instanceof RunSettingsInvalidError);
     const all = e.problems.join('\n');
@@ -228,4 +231,27 @@ test('the guard config carries realpaths, the exact lines and the repo default b
   assert.deepEqual(cfg.readRoots, [cfg.workDir]);
   assert.deepEqual(cfg.exactCommands, ['python3 /skills/x/run.py --mr 5']);
   assert.deepEqual(cfg.defaultBranches, ['master', 'main', 'develop', 'trunk']);
+});
+
+test('wrapper blocks when the guard prints nothing', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await writeRunSettings(input(root), dir);
+  fs.chmodSync(path.join(dir, 'merge-guard.mjs'), 0o644);
+  fs.writeFileSync(path.join(dir, 'merge-guard.mjs'), '');
+  const r = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], { input: '{}' });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /blocked/);
+});
+
+test('a read root that is a symlink into a denied path is refused', () => {
+  const root = tempRoot();
+  const home = path.join(root, 'home');
+  fs.mkdirSync(path.join(home, '.ssh'), { recursive: true });
+  const link = path.join(root, 'snapshot');
+  fs.symlinkSync(path.join(home, '.ssh'), link);
+  assert.throws(
+    () => renderRunFiles(input(root, { home, readRoots: [link] }), path.join(root, 'r4')),
+    RunSettingsInputError,
+  );
 });

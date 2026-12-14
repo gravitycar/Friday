@@ -96,17 +96,17 @@ test('allowed calls print nothing and exit 0', async () => {
   const b = setup({ profile: 'bartleby-builder' });
   for (const command of ['ls', 'git rebase origin/main', 'git commit --amend --no-edit']) {
     const r = await b.run(call('Bash', { command }, b.work));
-    assert.deepEqual([r.code, r.stdout], [0, ''], command);
+    assert.deepEqual([r.code, r.stdout], [0, '{}'], command);
   }
   const m = setup();
   for (const command of ['git log --oneline -5', 'python3 /skills/x/run.py --mr 5']) {
     const r = await m.run(call('Bash', { command }, m.work));
-    assert.deepEqual([r.code, r.stdout], [0, ''], command);
+    assert.deepEqual([r.code, r.stdout], [0, '{}'], command);
   }
   const read = await m.run(call('Read', { file_path: path.join(m.work, 'a.ts') }, m.work));
-  assert.deepEqual([read.code, read.stdout], [0, '']);
+  assert.deepEqual([read.code, read.stdout], [0, '{}']);
   const other = await m.run(call('Edit', { file_path: '/x' }, m.work));
-  assert.deepEqual([other.code, other.stdout], [0, '']);
+  assert.deepEqual([other.code, other.stdout], [0, '{}']);
 });
 
 test('the reader profile denies unlisted commands, outside reads and symlink escapes', async () => {
@@ -190,4 +190,27 @@ test('a copy of the guard in a symlinked folder still runs as a hook', async () 
   });
   assert.equal(r.code, 0);
   assert.ok(reasonOf(r.stdout));
+});
+
+test('a pickaxe -S on git log is allowed', async () => {
+  const s = setup();
+  for (const command of ['git log -S foo --oneline', 'git log -Sfoo', 'git log -pS foo', 'git show -S foo']) {
+    const r = await s.run(call('Bash', { command }, s.work));
+    assert.deepEqual([r.code, r.stdout], [0, '{}'], command);
+  }
+});
+
+test('blame -S with a path is denied even when bundled after other letters', async () => {
+  const s = setup();
+  for (const command of [
+    'git blame -S /x f',
+    'git blame -S/x f',
+    'git blame -wS/x f',
+    'git blame -wS /x f',
+    'git blame -pwS/x f',
+  ]) {
+    const r = await s.run(call('Bash', { command }, s.work));
+    assert.equal(r.code, 0, command);
+    assert.match(reasonOf(r.stdout), /-S/, command);
+  }
 });

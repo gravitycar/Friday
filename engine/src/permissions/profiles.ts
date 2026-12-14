@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { CommandLineTemplate, ProfileName } from '../jobs/registry.js';
 import { RunSettingsInputError } from './errors.js';
@@ -80,13 +81,21 @@ function absoluteRule(p: string): string {
   return `/${p}/**`;
 }
 
-function checkRulePath(label: string, p: string, home: string): void {
+function realOrSame(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function checkRulePath(label: string, p: string, homes: readonly string[]): void {
   if (!SAFE_PATH.test(p))
     throw new RunSettingsInputError(`${label} ${JSON.stringify(p)} must be an absolute path of plain characters`);
   if (path.normalize(p) !== p || p.endsWith('/'))
     throw new RunSettingsInputError(`${label} ${p} must be normalized with no trailing slash`);
-  for (const denied of MAC_READER_DENIED_READS) {
-    const full = path.join(home, denied.slice(2));
+  for (const denied of MAC_READER_DENIED_READS.flatMap((d) => homes.map((h) => path.join(h, d.slice(2))))) {
+    const full = denied;
     const rel = path.relative(full, p);
     const inside = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
     const parent = !path.relative(p, full).startsWith('..');
@@ -96,13 +105,30 @@ function checkRulePath(label: string, p: string, home: string): void {
 
 export function validateProfilePaths(input: RunPermissionInput): void {
   if (!path.isAbsolute(input.home)) throw new RunSettingsInputError(`home ${input.home} must be absolute`);
-  checkRulePath('workDir', input.workDir, input.home);
-  for (const root of input.readRoots) checkRulePath('read root', root, input.home);
-  if (input.ionResyncScript !== undefined) checkRulePath('ionResyncScript', input.ionResyncScript, input.home);
+  const homes = [...new Set([input.home, realOrSame(input.home)])];
+  const given: [string, string][] = [
+    ['workDir', input.workDir],
+    ...input.readRoots.map((r): [string, string] => ['read root', r]),
+    ...(input.ionResyncScript === undefined
+      ? []
+      : ([['ionResyncScript', input.ionResyncScript]] as [string, string][])),
+  ];
+  for (const [label, p] of given) checkRulePath(label, p, homes);
+  for (const [label, p] of given) checkRulePath(label, realOrSame(p), homes);
 }
 
-export function buildProfileRules(input: RunPermissionInput, exactLines: readonly string[]): PermissionRules {
-  validateProfilePaths(input);
+export function resolveProfilePaths(input: RunPermissionInput): RunPermissionInput {
+  return {
+    ...input,
+    workDir: realOrSame(input.workDir),
+    readRoots: input.readRoots.map(realOrSame),
+    ...(input.ionResyncScript === undefined ? {} : { ionResyncScript: realOrSame(input.ionResyncScript) }),
+  };
+}
+
+export function buildProfileRules(given: RunPermissionInput, exactLines: readonly string[]): PermissionRules {
+  validateProfilePaths(given);
+  const input = resolveProfilePaths(given);
   const exactRules = exactLines.map((l) => `Bash(${l})`);
   if (input.profile === 'mac-reader') {
     const firstTokens = new Set(exactLines.map((l) => l.split(' ')[0] as string));

@@ -95,6 +95,10 @@ test('reader git refusals name the option', () => {
     ['git diff --ext-diff', '--ext-diff'],
     ['git blame -C f', '-C'],
     ['git diff -O/etc/passwd', '-O'],
+    ['git blame -S/x f', '-S'],
+    ['git blame -pS/x f', '-S'],
+    ['git diff -pO/x', '-O'],
+    ['git log -nC5', '-C'],
   ] as const) {
     const r = checkReaderBash(c, work, cfg);
     assert.ok(r, c);
@@ -163,7 +167,7 @@ test('as a hook, it denies a merge and stays silent for an allowed command', asy
   );
   const ok = await run(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' } }));
   assert.equal(ok.code, 0);
-  assert.equal(ok.stdout, '');
+  assert.equal(ok.stdout, '{}');
   assert.equal((await run('not json')).code, 2);
   fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, extra: 1 }));
   assert.equal((await run('{}')).code, 2);

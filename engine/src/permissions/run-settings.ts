@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { GuardConfig } from '../guard/merge-guard.js';
 import { expandCommandLines, SAFE_TOKEN } from './command-lines.js';
 import { GuardSourceMissingError, RunSettingsInputError, RunSettingsInvalidError } from './errors.js';
-import { buildProfileRules, type PermissionRules, type RunPermissionInput } from './profiles.js';
+import { buildProfileRules, resolveProfilePaths, type PermissionRules, type RunPermissionInput } from './profiles.js';
 
 export interface RunFileOptions {
   nodePath?: string;
@@ -36,14 +36,6 @@ const BASE_DEFAULT_BRANCHES = ['master', 'main', 'develop'];
 
 function defaultGuardSource(): string {
   return fileURLToPath(new URL('../guard/merge-guard.js', import.meta.url));
-}
-
-function realOrSame(p: string): string {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
-  }
 }
 
 function sha256(text: string): string {
@@ -89,8 +81,8 @@ function wrapperScript(nodePath: string): string {
   return [
     '#!/bin/sh',
     'HERE=$(cd "$(dirname "$0")" && pwd) || exit 2',
-    `'${nodePath}' "$HERE/merge-guard.mjs" "$HERE/guard-config.json"`,
-    '[ $? -eq 0 ] && exit 0',
+    `OUT=$('${nodePath}' "$HERE/merge-guard.mjs" "$HERE/guard-config.json")`,
+    'if [ $? -eq 0 ] && [ -n "$OUT" ]; then printf \'%s\\n\' "$OUT"; exit 0; fi',
     `echo "Friday's merge guard could not run, so this tool call is blocked." >&2`,
     'exit 2',
     '',
@@ -105,11 +97,12 @@ export function renderRunFiles(input: RunPermissionInput, dir: string, opts: Run
   const exactLines = expandCommandLines(input.commandLines, input.values);
   const rules = buildProfileRules(input, exactLines);
   const guardText = readGuardSource(opts.guardSource ?? defaultGuardSource());
-  const roots = [input.workDir, ...input.readRoots].map(realOrSame);
+  const resolved = resolveProfilePaths(input);
+  const roots = [resolved.workDir, ...resolved.readRoots];
   const config: GuardConfig = {
     version: 1,
     profile: input.profile,
-    workDir: realOrSame(input.workDir),
+    workDir: resolved.workDir,
     readRoots: [...new Set(roots)],
     exactCommands: exactLines,
     defaultBranches: [...new Set([...BASE_DEFAULT_BRANCHES, input.defaultBranch])],
@@ -225,7 +218,7 @@ export async function validateRunFiles(dir: string, expected: RunFiles): Promise
   if (guardHash !== sha256(expected.files['merge-guard.mjs']))
     problems.push(`merge-guard.mjs hash ${guardHash} differs from the compiled guard`);
 
-  const nodeMatch = /^'([^']+)' "\$HERE\/merge-guard\.mjs"/m.exec(actual['merge-guard.sh']);
+  const nodeMatch = /^OUT=\$\('([^']+)' "\$HERE\/merge-guard\.mjs"/m.exec(actual['merge-guard.sh']);
   if (!nodeMatch) problems.push('merge-guard.sh does not name a node binary');
   else {
     try {
