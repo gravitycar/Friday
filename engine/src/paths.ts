@@ -32,6 +32,11 @@ export function logsDir(): string {
   return root ? path.join(root, 'logs') : path.join(os.homedir(), 'Library', 'Logs', 'Friday');
 }
 
+export function workRoot(): string {
+  const root = fridayRoot();
+  return root ? path.join(root, 'work') : path.join(os.homedir(), 'Library', 'Friday');
+}
+
 export function dbPath(): string {
   return path.join(appSupportDir(), 'friday.db');
 }

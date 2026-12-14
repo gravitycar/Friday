@@ -14,6 +14,7 @@ import {
   InvalidRootError,
   logsDir,
   SocketPathTooLongError,
+  workRoot,
 } from '../src/paths.js';
 import { restoreRoot, tempRoot } from './support/temp-root.js';
 
@@ -35,6 +36,13 @@ describe('paths', () => {
     assert.equal(logsDir(), path.join(home, 'Library', 'Logs', 'Friday'));
     assert.ok(engineLogPath().endsWith('engine.log'));
     assert.ok(!dbPath().startsWith(path.join(home, '.friday')));
+  });
+
+  it('keeps the work root outside app support', () => {
+    delete process.env['FRIDAY_ROOT'];
+    assert.equal(workRoot(), path.join(os.homedir(), 'Library', 'Friday'));
+    const root = tempRoot();
+    assert.equal(workRoot(), path.join(root, 'work'));
   });
 
   it('puts the engine settings file in the app support folder', () => {
