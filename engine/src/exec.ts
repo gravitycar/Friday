@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import readline from 'node:readline';
 
 export interface ExecOptions {
@@ -44,7 +45,6 @@ export class CommandFailedError extends Error {
 }
 
 const DEFAULT_MAX_OUTPUT = 64 * 1024 * 1024;
-const SIGNAL_NUMBERS: Partial<Record<NodeJS.Signals, number>> = { SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 };
 
 export function startProcess(cmd: string, args: readonly string[], opts: ExecOptions = {}): RunningProcess {
   const emptyResult: ExecResult = {
@@ -163,7 +163,7 @@ export function startProcess(cmd: string, args: readonly string[], opts: ExecOpt
     });
     child.on('close', (code, signal) => {
       state.signal = signal;
-      state.code = code ?? 128 + (signal ? (SIGNAL_NUMBERS[signal] ?? 0) : 0);
+      state.code = code ?? 128 + (signal ? (os.constants.signals[signal] ?? 0) : 0);
       void streamsDone.then(finish);
     });
 

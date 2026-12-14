@@ -132,6 +132,12 @@ describe('exec', () => {
     );
   });
 
+  it('reports 128 plus the signal number for any fatal signal', async () => {
+    const r = await runCommand(node, js('process.kill(process.pid, "SIGQUIT");setTimeout(()=>{},60000)'));
+    assert.equal(r.signal, 'SIGQUIT');
+    assert.equal(r.code, 131);
+  });
+
   it('runCommandOk returns stdout on success', async () => {
     assert.equal(await runCommandOk(node, js('console.log("ok")')), 'ok\n');
   });
