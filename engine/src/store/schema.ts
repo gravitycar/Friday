@@ -80,4 +80,8 @@ INSERT INTO engine_state (id, control, usage_paused_until, updated_at)
   VALUES (1, 'running', NULL, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 `;
 
-export const MIGRATIONS: readonly string[] = [MIGRATION_1];
+const MIGRATION_2 = `
+ALTER TABLE actions ADD COLUMN detail TEXT CHECK (detail IS NULL OR length(detail) <= 100200);
+`;
+
+export const MIGRATIONS: readonly string[] = [MIGRATION_1, MIGRATION_2];

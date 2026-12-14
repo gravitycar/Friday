@@ -27,6 +27,12 @@ describe('action log, markers and engine state', () => {
     assert.throws(() => store.actions.record({ ...base, result: 'refused' }), InvalidTaskInputError);
   });
 
+  it('keeps the detail text of an action', () => {
+    const { store, task } = setup();
+    store.actions.record({ task: task.handle, action: 'retry_job', target: 't', result: 'would', detail: 'text' });
+    assert.equal(store.actions.forTask(task.handle)[0]?.detail, 'text');
+  });
+
   it('does not count dry runs and separates scopes', () => {
     const { store, task } = setup();
     const base = { task: task.handle, action: 'retry_job', target: 'job-1' } as const;

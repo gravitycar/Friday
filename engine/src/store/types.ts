@@ -92,6 +92,7 @@ export interface ActionInput {
   scope?: string | null;
   result: ActionResult;
   reason?: string | null;
+  detail?: string | null;
 }
 
 export interface ActionRow {
@@ -101,6 +102,7 @@ export interface ActionRow {
   scope: string | null;
   result: ActionResult;
   reason: string | null;
+  detail: string | null;
   run_started_at: string | null;
 }
 

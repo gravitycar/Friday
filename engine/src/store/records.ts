@@ -3,7 +3,7 @@ import type { Db } from './db.js';
 import { InvalidTaskInputError, TaskNotFoundError } from './errors.js';
 import type { ActionCountFilter, ActionInput, ActionRow, EngineControl, PersistedEngineState } from './types.js';
 
-const ACTION_SELECT = `SELECT a.at, a.action, a.target, a.scope, a.result, a.reason, r.started_at AS run_started_at
+const ACTION_SELECT = `SELECT a.at, a.action, a.target, a.scope, a.result, a.reason, a.detail, r.started_at AS run_started_at
   FROM actions a LEFT JOIN runs r ON r.id = a.run_id`;
 
 export class ActionLog {
@@ -24,8 +24,8 @@ export class ActionLog {
       const at = this.now().toISOString();
       const info = this.db
         .prepare(
-          `INSERT INTO actions (task_id, run_id, job, action, target, scope, result, reason, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO actions (task_id, run_id, job, action, target, scope, result, reason, at, detail)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           task.id,
@@ -37,6 +37,7 @@ export class ActionLog {
           input.result,
           hasReason ? input.reason : null,
           at,
+          input.detail ?? null,
         );
       return this.db.prepare(`${ACTION_SELECT} WHERE a.id = ?`).get(info.lastInsertRowid) as ActionRow;
     })();
