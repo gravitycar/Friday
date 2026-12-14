@@ -11,4 +11,14 @@ export const SCAN_ALLOWLIST: readonly AllowEntry[] = [
     rules: ['gitlab-merge', 'gitlab-approve', 'gitlab-close'],
     reason: 'Checks that merge, approve and close requests are refused.',
   },
+  {
+    path: 'engine/src/guard/merge-guard.ts',
+    rules: ['gitlab-merge', 'gitlab-approve', 'gitlab-close'],
+    reason: 'Holds the command patterns the merge guard refuses.',
+  },
+  {
+    path: 'engine/test/merge-guard.test.ts',
+    rules: ['gitlab-merge', 'gitlab-approve', 'gitlab-close'],
+    reason: 'Checks that the merge guard refuses merge, approve and close commands.',
+  },
 ];

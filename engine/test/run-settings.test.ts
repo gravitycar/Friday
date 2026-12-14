@@ -1,0 +1,231 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runCommand } from '../src/exec.js';
+import { restoreRoot, tempRoot } from './support/temp-root.js';
+import type { GuardConfig } from '../src/guard/merge-guard.js';
+import {
+  CommandLineError,
+  GuardSourceMissingError,
+  RunSettingsInputError,
+  RunSettingsInvalidError,
+  renderRunFiles,
+  validateRunFiles,
+  writeRunSettings,
+  type RunPermissionInput,
+} from '../src/permissions/index.js';
+
+afterEach(restoreRoot);
+
+function input(root: string, over: Partial<RunPermissionInput> = {}): RunPermissionInput {
+  const work = path.join(root, 'work');
+  fs.mkdirSync(work, { recursive: true });
+  return {
+    profile: 'mac-reader',
+    workDir: work,
+    readRoots: [],
+    commandLines: [['python3', '/skills/x/run.py', '--mr', '{{mr_iid}}']],
+    values: { mr_iid: '5' },
+    home: '/Users/tester',
+    defaultBranch: 'master',
+    ...over,
+  };
+}
+
+test('writes four read-only files that validate, and the wrapper denies a merge', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  const written = await writeRunSettings(input(root), dir);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [
+    'guard-config.json',
+    'merge-guard.mjs',
+    'merge-guard.sh',
+    'settings.json',
+  ]);
+  const s = JSON.parse(fs.readFileSync(written.settingsPath, 'utf8')) as {
+    permissions: { defaultMode: string; disableBypassPermissionsMode: string; deny: string[]; allow: string[] };
+  };
+  assert.equal(s.permissions.defaultMode, 'dontAsk');
+  assert.equal(s.permissions.disableBypassPermissionsMode, 'disable');
+  assert.ok(s.permissions.deny.includes('Bash(git push *)'));
+  assert.ok(s.permissions.allow.includes('Bash(python3 /skills/x/run.py --mr 5)'));
+  assert.ok(!s.permissions.deny.includes('Bash(python3 *)'));
+  const r = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push origin main' }, cwd: root }),
+  });
+  assert.match(r.stdout, /"permissionDecision":"deny"/);
+});
+
+test('a tampered guard copy fails validation and a bad node path blocks', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await writeRunSettings(input(root), dir);
+  const expected = renderRunFiles(input(root), dir);
+  fs.chmodSync(path.join(dir, 'merge-guard.mjs'), 0o644);
+  fs.appendFileSync(path.join(dir, 'merge-guard.mjs'), ' ');
+  await assert.rejects(validateRunFiles(dir, expected), RunSettingsInvalidError);
+  const broken = renderRunFiles(input(root), dir, { nodePath: '/nonexistent/node' });
+  fs.writeFileSync(path.join(root, 'broken.sh'), broken.files['merge-guard.sh']);
+  const r = await runCommand('/bin/sh', [path.join(root, 'broken.sh')], { input: '{}' });
+  assert.equal(r.code, 2);
+});
+
+test('refuses a non-empty folder, a root over a secret and a path with a space', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'x'), '');
+  await assert.rejects(writeRunSettings(input(root), dir), RunSettingsInputError);
+  assert.throws(
+    () => renderRunFiles(input(root, { readRoots: ['/Users/tester/.ssh/x'] }), path.join(root, 'r2')),
+    RunSettingsInputError,
+  );
+  assert.throws(
+    () => renderRunFiles(input(root, { readRoots: ['/a b/c'] }), path.join(root, 'r3')),
+    RunSettingsInputError,
+  );
+});
+
+const MERGE_LINE = ['glab', 'mr', 'merge', '3'].join(' ');
+
+test('settings.json has the exact keys, the hook points into the run folder and the matcher follows the profile', async () => {
+  for (const [profile, matcher] of [
+    ['mac-reader', 'Bash|Read|Grep|Glob'],
+    ['bartleby-builder', 'Bash'],
+  ] as const) {
+    const root = tempRoot();
+    const dir = path.join(root, 'run');
+    const written = await writeRunSettings(input(root, { profile }), dir);
+    const s = JSON.parse(fs.readFileSync(written.settingsPath, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(s).sort(), ['disableAllHooks', 'enableAllProjectMcpServers', 'hooks', 'permissions']);
+    assert.deepEqual(Object.keys(s['permissions'] as object).sort(), [
+      'additionalDirectories',
+      'allow',
+      'defaultMode',
+      'deny',
+      'disableBypassPermissionsMode',
+    ]);
+    assert.equal(s['disableAllHooks'], false);
+    assert.equal(s['enableAllProjectMcpServers'], false);
+    assert.deepEqual(s['hooks'], {
+      PreToolUse: [{ matcher, hooks: [{ type: 'command', command: `/bin/sh '${dir}/merge-guard.sh'`, timeout: 30 }] }],
+    });
+  }
+});
+
+test('files are read-only, the folder is private, and the guard copy equals the compiled guard', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await writeRunSettings(input(root), dir);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  for (const f of fs.readdirSync(dir))
+    assert.equal(fs.statSync(path.join(dir, f)).mode & 0o777, f.endsWith('.sh') ? 0o555 : 0o444, f);
+  const compiled = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'guard', 'merge-guard.js'), 'utf8');
+  assert.equal(fs.readFileSync(path.join(dir, 'merge-guard.mjs'), 'utf8'), compiled);
+  const sh = fs.readFileSync(path.join(dir, 'merge-guard.sh'), 'utf8');
+  assert.ok(sh.includes(`'${process.execPath}' "$HERE/merge-guard.mjs" "$HERE/guard-config.json"`));
+});
+
+test('nothing is written outside the run folder', async () => {
+  const root = tempRoot();
+  const inp = input(root);
+  const before = fs.readdirSync(root);
+  await writeRunSettings(inp, path.join(root, 'run'));
+  assert.deepEqual(fs.readdirSync(root).sort(), [...before, 'run'].sort());
+});
+
+test('wrapper turns a failing guard into exit 2 and a missing config into exit 2', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await writeRunSettings(input(root), dir);
+  const r = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], { input: 'not json' });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /blocked/);
+  const ok = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git log' }, cwd: path.join(root, 'work') }),
+  });
+  assert.deepEqual([ok.code, ok.stdout], [0, '']);
+  const denied = await runCommand('/bin/sh', [path.join(dir, 'merge-guard.sh')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: MERGE_LINE } }),
+  });
+  assert.match(denied.stdout, /"permissionDecision":"deny"/);
+});
+
+test('validateRunFiles collects every problem', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await writeRunSettings(input(root), dir);
+  const expected = renderRunFiles(input(root), dir);
+  for (const f of ['settings.json', 'guard-config.json', 'merge-guard.sh']) fs.chmodSync(path.join(dir, f), 0o644);
+  const s = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) as {
+    permissions: { defaultMode: string; disableBypassPermissionsMode?: string; allow: string[] };
+  };
+  s.permissions.defaultMode = 'acceptEdits';
+  delete s.permissions.disableBypassPermissionsMode;
+  s.permissions.allow.push('Bash', 'Bash(curl --foo)');
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(s));
+  fs.writeFileSync(path.join(dir, 'guard-config.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'merge-guard.sh'), '#!/bin/sh\n\'/nonexistent/node\' "$HERE/merge-guard.mjs"\n');
+  await assert.rejects(validateRunFiles(dir, expected), (e: unknown) => {
+    assert.ok(e instanceof RunSettingsInvalidError);
+    const all = e.problems.join('\n');
+    for (const needle of [
+      'defaultMode is not dontAsk',
+      'disableBypassPermissionsMode',
+      'Bash is not limited',
+      'command-line flag',
+      'settings.json differs',
+      'guard-config.json differs',
+      'merge-guard.sh differs',
+      'not executable',
+    ])
+      assert.ok(all.includes(needle), `${needle} not in ${all}`);
+    return true;
+  });
+});
+
+test('validateRunFiles names the hash, and reports a missing file and bad JSON', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await writeRunSettings(input(root), dir);
+  const expected = renderRunFiles(input(root), dir);
+  fs.chmodSync(path.join(dir, 'merge-guard.mjs'), 0o644);
+  fs.appendFileSync(path.join(dir, 'merge-guard.mjs'), 'x');
+  await assert.rejects(validateRunFiles(dir, expected), /merge-guard\.mjs hash [0-9a-f]{64}/);
+  fs.chmodSync(path.join(dir, 'settings.json'), 0o644);
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{nope');
+  await assert.rejects(validateRunFiles(dir, expected), /does not parse/);
+  fs.rmSync(path.join(dir, 'settings.json'));
+  await assert.rejects(validateRunFiles(dir, expected), /settings\.json could not be read/);
+});
+
+test('a run folder with a quote or a relative path, a relative node path and a missing guard are refused', () => {
+  const root = tempRoot();
+  assert.throws(() => renderRunFiles(input(root), path.join(root, "a'b")), RunSettingsInputError);
+  assert.throws(() => renderRunFiles(input(root), 'relative/run'), RunSettingsInputError);
+  assert.throws(() => renderRunFiles(input(root), path.join(root, 'r'), { nodePath: 'node' }), RunSettingsInputError);
+  assert.throws(
+    () => renderRunFiles(input(root), path.join(root, 'r'), { guardSource: path.join(root, 'none.js') }),
+    GuardSourceMissingError,
+  );
+});
+
+test('a bad command-line value writes nothing', async () => {
+  const root = tempRoot();
+  const dir = path.join(root, 'run');
+  await assert.rejects(writeRunSettings(input(root, { values: { mr_iid: '5 6' } }), dir), CommandLineError);
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test('the guard config carries realpaths, the exact lines and the repo default branch', () => {
+  const root = tempRoot();
+  const files = renderRunFiles(input(root, { defaultBranch: 'trunk' }), path.join(root, 'r'));
+  const cfg = JSON.parse(files.files['guard-config.json']) as GuardConfig;
+  assert.equal(cfg.version, 1);
+  assert.equal(cfg.profile, 'mac-reader');
+  assert.equal(cfg.workDir, fs.realpathSync(path.join(root, 'work')));
+  assert.deepEqual(cfg.readRoots, [cfg.workDir]);
+  assert.deepEqual(cfg.exactCommands, ['python3 /skills/x/run.py --mr 5']);
+  assert.deepEqual(cfg.defaultBranches, ['master', 'main', 'develop', 'trunk']);
+});

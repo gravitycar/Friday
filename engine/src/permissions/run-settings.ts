@@ -1,0 +1,239 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readFileSync, realpathSync } from 'node:fs';
+import type { GuardConfig } from '../guard/merge-guard.js';
+import { expandCommandLines, SAFE_TOKEN } from './command-lines.js';
+import { GuardSourceMissingError, RunSettingsInputError, RunSettingsInvalidError } from './errors.js';
+import { buildProfileRules, type PermissionRules, type RunPermissionInput } from './profiles.js';
+
+export interface RunFileOptions {
+  nodePath?: string;
+  guardSource?: string;
+}
+export type RunFileName = 'settings.json' | 'guard-config.json' | 'merge-guard.mjs' | 'merge-guard.sh';
+export const RUN_FILE_NAMES: readonly RunFileName[] = [
+  'settings.json',
+  'guard-config.json',
+  'merge-guard.mjs',
+  'merge-guard.sh',
+];
+export interface RunFiles {
+  dir: string;
+  files: Readonly<Record<RunFileName, string>>;
+  exactLines: readonly string[];
+}
+export interface WrittenRunSettings {
+  dir: string;
+  settingsPath: string;
+  exactLines: readonly string[];
+}
+
+const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
+const SETTINGS_KEYS = ['permissions', 'hooks', 'disableAllHooks', 'enableAllProjectMcpServers'];
+const BASE_DEFAULT_BRANCHES = ['master', 'main', 'develop'];
+
+function defaultGuardSource(): string {
+  return fileURLToPath(new URL('../guard/merge-guard.js', import.meta.url));
+}
+
+function realOrSame(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function checkDir(dir: string): void {
+  if (!path.isAbsolute(dir)) throw new RunSettingsInputError(`run folder ${dir} must be absolute`);
+  if (dir.includes("'")) throw new RunSettingsInputError('run folder may not contain a single quote');
+}
+
+function readGuardSource(source: string): string {
+  try {
+    return readFileSync(source, 'utf8');
+  } catch (e) {
+    throw new GuardSourceMissingError(`compiled guard not found at ${source}: ${(e as Error).message}`);
+  }
+}
+
+function settingsObject(profile: RunPermissionInput['profile'], dir: string, rules: PermissionRules): unknown {
+  return {
+    permissions: {
+      defaultMode: 'dontAsk',
+      disableBypassPermissionsMode: 'disable',
+      allow: rules.allow,
+      deny: rules.deny,
+      additionalDirectories: rules.additionalDirectories,
+    },
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: profile === 'mac-reader' ? 'Bash|Read|Grep|Glob' : 'Bash',
+          hooks: [{ type: 'command', command: `/bin/sh '${dir}/merge-guard.sh'`, timeout: 30 }],
+        },
+      ],
+    },
+    disableAllHooks: false,
+    enableAllProjectMcpServers: false,
+  };
+}
+
+function wrapperScript(nodePath: string): string {
+  return [
+    '#!/bin/sh',
+    'HERE=$(cd "$(dirname "$0")" && pwd) || exit 2',
+    `'${nodePath}' "$HERE/merge-guard.mjs" "$HERE/guard-config.json"`,
+    '[ $? -eq 0 ] && exit 0',
+    `echo "Friday's merge guard could not run, so this tool call is blocked." >&2`,
+    'exit 2',
+    '',
+  ].join('\n');
+}
+
+export function renderRunFiles(input: RunPermissionInput, dir: string, opts: RunFileOptions = {}): RunFiles {
+  checkDir(dir);
+  const nodePath = opts.nodePath ?? process.execPath;
+  if (!path.isAbsolute(nodePath) || nodePath.includes("'"))
+    throw new RunSettingsInputError(`node path ${nodePath} must be absolute with no single quote`);
+  const exactLines = expandCommandLines(input.commandLines, input.values);
+  const rules = buildProfileRules(input, exactLines);
+  const guardText = readGuardSource(opts.guardSource ?? defaultGuardSource());
+  const roots = [input.workDir, ...input.readRoots].map(realOrSame);
+  const config: GuardConfig = {
+    version: 1,
+    profile: input.profile,
+    workDir: realOrSame(input.workDir),
+    readRoots: [...new Set(roots)],
+    exactCommands: exactLines,
+    defaultBranches: [...new Set([...BASE_DEFAULT_BRANCHES, input.defaultBranch])],
+  };
+  return {
+    dir,
+    files: {
+      'settings.json': `${JSON.stringify(settingsObject(input.profile, dir, rules), null, 2)}\n`,
+      'guard-config.json': `${JSON.stringify(config, null, 2)}\n`,
+      'merge-guard.mjs': guardText,
+      'merge-guard.sh': wrapperScript(nodePath),
+    },
+    exactLines,
+  };
+}
+
+export async function writeRunSettings(
+  input: RunPermissionInput,
+  dir: string,
+  opts: RunFileOptions = {},
+): Promise<WrittenRunSettings> {
+  const rendered = renderRunFiles(input, dir, opts);
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  if ((await fs.readdir(dir)).length > 0) throw new RunSettingsInputError(`run folder ${dir} is not empty`);
+  await fs.chmod(dir, 0o700);
+  for (const name of RUN_FILE_NAMES) {
+    const mode = name === 'merge-guard.sh' ? 0o555 : 0o444;
+    const file = path.join(dir, name);
+    await fs.writeFile(file, rendered.files[name], { flag: 'wx', mode });
+    await fs.chmod(file, mode);
+  }
+  await validateRunFiles(dir, rendered);
+  return { dir, settingsPath: path.join(dir, 'settings.json'), exactLines: rendered.exactLines };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function checkSettings(text: string, dir: string, exact: ReadonlySet<string>, problems: string[]): void {
+  if (Buffer.byteLength(text) > MAX_SETTINGS_BYTES) problems.push('settings.json is larger than 2 MiB');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    problems.push(`settings.json does not parse: ${(e as Error).message}`);
+    return;
+  }
+  if (!isRecord(parsed)) {
+    problems.push('settings.json is not an object');
+    return;
+  }
+  const keys = Object.keys(parsed).sort().join(',');
+  if (keys !== [...SETTINGS_KEYS].sort().join(','))
+    problems.push(`settings.json has the wrong top-level keys: ${keys}`);
+  const perms = parsed['permissions'];
+  if (!isRecord(perms)) {
+    problems.push('settings.json has no permissions object');
+    return;
+  }
+  if (perms['defaultMode'] !== 'dontAsk') problems.push('permissions.defaultMode is not dontAsk');
+  if (perms['disableBypassPermissionsMode'] !== 'disable')
+    problems.push('permissions.disableBypassPermissionsMode is not "disable"');
+  for (const list of ['allow', 'deny'] as const) {
+    const rules = perms[list];
+    if (!Array.isArray(rules)) {
+      problems.push(`permissions.${list} is not a list`);
+      continue;
+    }
+    for (const rule of rules) {
+      if (typeof rule !== 'string') {
+        problems.push(`permissions.${list} holds a rule that is not text`);
+        continue;
+      }
+      if (list === 'allow' && ['Bash', 'Edit', 'Write', 'Read'].includes(rule))
+        problems.push(`allow rule ${rule} is not limited`);
+      if (/dangerously|bypass|acceptEdits|--permission-mode/i.test(rule))
+        problems.push(`rule ${rule} names a permission mode`);
+      const isExact = rule.startsWith('Bash(') && exact.has(rule.slice(5, -1));
+      if (!isExact && rule.includes('--')) problems.push(`rule ${rule} contains a command-line flag`);
+    }
+  }
+  const hooks = parsed['hooks'];
+  const pre = isRecord(hooks) ? hooks['PreToolUse'] : undefined;
+  const first: unknown = Array.isArray(pre) ? pre[0] : undefined;
+  const inner: unknown = isRecord(first) && Array.isArray(first['hooks']) ? first['hooks'][0] : undefined;
+  const command = isRecord(inner) ? inner['command'] : undefined;
+  if (command !== `/bin/sh '${dir}/merge-guard.sh'`)
+    problems.push('the hook command does not point at the run folder guard');
+}
+
+export async function validateRunFiles(dir: string, expected: RunFiles): Promise<void> {
+  const problems: string[] = [];
+  const actual = {} as Record<RunFileName, string>;
+  for (const name of RUN_FILE_NAMES) {
+    try {
+      actual[name] = await fs.readFile(path.join(dir, name), 'utf8');
+    } catch (e) {
+      problems.push(`${name} could not be read: ${(e as Error).message}`);
+    }
+  }
+  if (problems.length > 0) throw new RunSettingsInvalidError(problems);
+
+  for (const line of expected.exactLines) {
+    if (!line.split(' ').every((t) => SAFE_TOKEN.test(t)))
+      problems.push(`exact command line ${line} has an unsafe token`);
+  }
+  checkSettings(actual['settings.json'], dir, new Set(expected.exactLines), problems);
+  for (const name of ['settings.json', 'guard-config.json', 'merge-guard.sh'] as const) {
+    if (actual[name] !== expected.files[name]) problems.push(`${name} differs from what was expected`);
+  }
+  const guardHash = sha256(actual['merge-guard.mjs']);
+  if (guardHash !== sha256(expected.files['merge-guard.mjs']))
+    problems.push(`merge-guard.mjs hash ${guardHash} differs from the compiled guard`);
+
+  const nodeMatch = /^'([^']+)' "\$HERE\/merge-guard\.mjs"/m.exec(actual['merge-guard.sh']);
+  if (!nodeMatch) problems.push('merge-guard.sh does not name a node binary');
+  else {
+    try {
+      await fs.access(nodeMatch[1] as string, 1);
+      if (!(await fs.stat(nodeMatch[1] as string)).isFile()) problems.push(`node path ${nodeMatch[1]} is not a file`);
+    } catch {
+      problems.push(`node path ${nodeMatch[1]} is not executable`);
+    }
+  }
+  if (problems.length > 0) throw new RunSettingsInvalidError(problems);
+}
