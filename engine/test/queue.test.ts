@@ -282,6 +282,38 @@ describe('run queue start failures', () => {
   });
 });
 
+describe('run queue aborts before a run starts', () => {
+  for (const reason of ['cancelled', 'shutdown'] as const) {
+    it(`adds no deferral or failure when a ${reason} abort makes the start throw`, async () => {
+      const rig = await queueRig();
+      rig.mac.ignoreAbort = true;
+      const task = rig.reviews(1);
+      await rig.queue.pump();
+      rig.queue.abortAll(reason);
+      rig.mac.fail(task.handle, gitFailure());
+      await settle();
+      assert.equal(rig.store.tasks.get(task.handle).status, 'new');
+      assert.equal(rig.store.tasks.get(task.handle).notes, '');
+      rig.mac.ignoreAbort = false;
+      await rig.queue.pump();
+      assert.equal(rig.mac.requests.length, 2);
+    });
+  }
+
+  it('escalates a stopped task whose start throws after the stop', async () => {
+    const rig = await queueRig();
+    rig.mac.ignoreAbort = true;
+    const task = rig.reviews(1);
+    await rig.queue.pump();
+    rig.queue.abortAll('stop');
+    rig.mac.fail(task.handle, gitFailure());
+    await settle();
+    const after = rig.store.tasks.get(task.handle);
+    assert.equal(after.status, 'needs feedback');
+    assert.ok(after.notes.includes('Stopped by Mike.'));
+  });
+});
+
 describe('run queue active runs', () => {
   it('leaves a budget-cap report alone and does not pause', async () => {
     const rig = await queueRig();

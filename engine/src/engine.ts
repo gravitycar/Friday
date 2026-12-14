@@ -205,10 +205,10 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
         queue.wake();
       },
     });
-    queue.start();
-    undo.push({ name: 'stop the run queue', run: () => queue.stop() });
     scheduler.start();
     undo.push({ name: 'stop the scheduler', run: () => scheduler.stop() });
+    queue.start();
+    undo.push({ name: 'stop the run queue', run: () => queue.stop() });
 
     const context: EngineContext = {
       log,

@@ -12,6 +12,7 @@ interface Pending {
 export class FakeLauncher implements HostLauncher {
   readonly requests: HostRunRequest[] = [];
   readyReason: string | null = null;
+  ignoreAbort = false;
   private readonly pending = new Map<string, Pending>();
 
   constructor(
@@ -30,6 +31,7 @@ export class FakeLauncher implements HostLauncher {
       req.signal.addEventListener(
         'abort',
         () => {
+          if (this.ignoreAbort) return;
           const reason: unknown = req.signal.reason;
           if (reason === 'shutdown') {
             resolve(null);

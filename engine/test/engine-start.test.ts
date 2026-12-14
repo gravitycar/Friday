@@ -161,4 +161,17 @@ describe('startEngine', () => {
     assert.equal(handle.context.queue.running().mac, 0);
     await handle.stop('test');
   });
+
+  it('starts no run once shutdown has begun', async () => {
+    const { opts } = await options();
+    const t = testStore();
+    const mac = new FakeLauncher('mac');
+    const handle = await startEngine({ ...opts, store: t.store, launchers: { mac } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    t.store.tasks.create({ job: 'reviews', ref: 'g/p!9', subject: 's', created_by: 'job' });
+    const stopping = handle.stop('test');
+    handle.context.queue.wake();
+    await stopping;
+    assert.equal(mac.requests.length, 0);
+  });
 });

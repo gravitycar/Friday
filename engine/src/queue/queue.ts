@@ -261,7 +261,8 @@ export class RunQueue {
       const report = await launcher.run({ task, job, isRetry, signal });
       if (report !== null) this.finished(task.handle, report);
     } catch (err) {
-      this.failedToStart(task, err);
+      if (signal.aborted) this.abortedBeforeStart(task, signal);
+      else this.failedToStart(task, err);
     } finally {
       this.active.delete(task.handle);
       this.wake();
@@ -275,6 +276,17 @@ export class RunQueue {
       if (report.usageLimit !== null) this.controls?.noteUsageLimit(report.usageLimit);
     } catch (err) {
       this.deps.log.error('could not record the usage pause', { error: err });
+    }
+  }
+
+  private abortedBeforeStart(task: TaskRecord, signal: AbortSignal): void {
+    this.failures.delete(task.handle);
+    this.deferred.delete(task.handle);
+    if (signal.reason !== 'stop') return;
+    try {
+      this.escalate(task.handle, 'Stopped by Mike.');
+    } catch (err) {
+      this.deps.log.error('could not escalate a stopped task', { task: task.handle, error: err });
     }
   }
 
