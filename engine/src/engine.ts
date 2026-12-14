@@ -81,6 +81,8 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
   try {
     if (opts.log === undefined) undo.push({ name: 'close the log', run: () => log.close() });
     log.info('engine starting', { pid: process.pid });
+    const keepAlive = setInterval(() => undefined, 2 ** 30);
+    undo.push({ name: 'release the keep-alive timer', run: () => clearInterval(keepAlive) });
     const clock = opts.clock ?? systemClock;
     const store = opts.store ?? openStore();
     undo.push({ name: 'close the store', run: () => store.close() });

@@ -23,8 +23,7 @@ export function classifyCycleError(err: unknown): { kind: CycleFailureKind; mess
   if (
     err instanceof PrecheckTimeoutError ||
     err instanceof GitLabNetworkError ||
-    (err instanceof GitLabHttpError && err.status >= 500) ||
-    err instanceof TypeError
+    (err instanceof GitLabHttpError && err.status >= 500)
   ) {
     return { kind: 'transient', message: messageOf(err) };
   }

@@ -39,7 +39,7 @@ describe('classifyCycleError', () => {
     ['rate limit', rateLimit(), 'transient'],
     ['timeout', new PrecheckTimeoutError('reviews', 300_000), 'transient'],
     ['server error', new GitLabHttpError(503, 'GET', 'projects', 'down'), 'transient'],
-    ['fetch type error', new TypeError('fetch failed'), 'transient'],
+    ['type error from a bug', new TypeError('x is undefined'), 'error'],
     ['missing token', new TokenMissingError('gitlab'), 'credential'],
     ['bad token format', new InvalidTokenFormatError('gitlab', 'x'), 'credential'],
     ['keychain', new KeychainError('read', 1, 'locked'), 'credential'],
@@ -168,5 +168,13 @@ describe('CycleFailureItems', () => {
     assert.ok(lines.some((l) => l['level'] === 'error'));
     items.resolve('reviews');
     assert.equal(store.tasks.get(mine.handle).closed_at, null);
+  });
+});
+
+describe('precheck bugs', () => {
+  it('opens an item on the first failure of a TypeError', () => {
+    const { items, needs } = rig();
+    items.report('reviews', new TypeError('x is undefined'));
+    assert.equal(needs().length, 1);
   });
 });
