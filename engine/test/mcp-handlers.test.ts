@@ -208,11 +208,39 @@ describe('mcp task handlers', () => {
     });
   });
 
-  it('reports an unknown name as not found for Mike and for a run', async () => {
+  it('shows a run only family members in a detail, and hides whether other tasks exist', async () => {
+    await withRig(async (rig) => {
+      const parent = rig.reviews(1);
+      const child = rig.reviews(2, { parent: parent.handle });
+      const sibling = rig.reviews(3, { parent: parent.handle });
+      const grandchild = rig.reviews(4, { parent: child.handle });
+      const { token } = rig.boundRun(child);
+      const up = await rig.engine(token).call('mcp.getTask', { task: parent.name });
+      assert.deepEqual(
+        up.children.map((c) => c.name),
+        [child.name],
+      );
+      assert.ok(!JSON.stringify(up).includes(sibling.name));
+      const own = await rig.engine(token).call('mcp.getTask', {});
+      assert.deepEqual(
+        own.children.map((c) => c.name),
+        [grandchild.name],
+      );
+      const down = await rig.engine(rig.boundRun(parent).token).call('mcp.getTask', { task: child.name });
+      assert.deepEqual(down.children, []);
+      const real = await refusal(rig.engine(token).call('mcp.getTask', { task: sibling.name }));
+      const missing = await refusal(rig.engine(token).call('mcp.getTask', { task: 'No such task' }));
+      assert.equal(real.code, 'not_allowed');
+      assert.equal(missing.code, real.code);
+      assert.equal(missing.message, real.message);
+    });
+  });
+
+  it('reports an unknown name as not found for Mike and as not allowed for a run', async () => {
     await withRig(async (rig) => {
       assert.equal((await refusal(rig.engine().call('mcp.getTask', { task: 'No such' }))).code, 'not_found');
       const { token } = rig.boundRun();
-      assert.equal((await refusal(rig.engine(token).call('mcp.getTask', { task: 'No such' }))).code, 'not_found');
+      assert.equal((await refusal(rig.engine(token).call('mcp.getTask', { task: 'No such' }))).code, 'not_allowed');
       assert.equal((await refusal(rig.engine().call('mcp.addNote', { text: 'x' }))).field, 'task');
     });
   });

@@ -1,5 +1,6 @@
 import type { ActionGate } from '../actions/gate.js';
 import type { GitLabReader, Query } from '../gitlab/client.js';
+import { splitApiPath } from '../gitlab/transport.js';
 import { jobDefinition } from '../jobs/registry.js';
 import type { JobLibrary } from '../jobs/library.js';
 import type { Logger } from '../log.js';
@@ -9,6 +10,7 @@ import { OPEN_STATUSES } from '../store/index.js';
 import type { Store, TaskRecord } from '../store/index.js';
 import type { McpGitLabAction, McpMethodName, McpSession, McpTaskStatusFilter, TaskStatus } from './contract.js';
 import { ApiRefusal } from './errors.js';
+import { checkGitLabReadPath } from './mcp-paths.js';
 import { toMcpTask, toMcpTaskDetail } from './mcp-views.js';
 import type { Handlers } from './server.js';
 import type { ViewDeps } from './views.js';
@@ -198,16 +200,14 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
       if (who.kind === 'mike') {
         return Promise.resolve(toMcpTaskDetail(views, byName(requireName(params.task))));
       }
+      const visible = new Set(family(who.task).map((t) => t.handle));
       if (isBoundName(who, params.task)) {
-        return Promise.resolve(toMcpTaskDetail(views, store.tasks.get(who.task.handle)));
+        return Promise.resolve(toMcpTaskDetail(views, store.tasks.get(who.task.handle), visible));
       }
       const name = requireName(params.task).toLowerCase();
       const mine = family(who.task).filter((t) => t.name.toLowerCase() === name);
       const pick = mine.find((t) => t.closed_at === null) ?? mine[0];
-      if (pick !== undefined) return Promise.resolve(toMcpTaskDetail(views, store.tasks.get(pick.handle)));
-      if (store.tasks.findByName(name).length === 0) {
-        throw new ApiRefusal('not_found', `Friday has no task named "${requireName(params.task)}".`);
-      }
+      if (pick !== undefined) return Promise.resolve(toMcpTaskDetail(views, store.tasks.get(pick.handle), visible));
       throw new ApiRefusal('not_allowed', 'This run can only read its own task, its parent and its children.');
     },
 
@@ -247,6 +247,9 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
       if (caller(call).kind === 'mike') {
         throw new ApiRefusal('not_allowed', "gitlab_read is for Friday's runs.");
       }
+      splitApiPath(params.path);
+      const refused = checkGitLabReadPath(params.path);
+      if (refused !== null) throw new ApiRefusal('not_allowed', refused, 'path');
       const query: Query = params.query ?? {};
       if (params.as_text === true) {
         const text = await d.gitlab.getText(params.path, query);

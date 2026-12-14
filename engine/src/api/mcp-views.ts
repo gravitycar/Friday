@@ -22,14 +22,16 @@ export function toMcpTask(v: ViewDeps, t: TaskRecord): McpTask {
   };
 }
 
-export function toMcpTaskDetail(v: ViewDeps, t: TaskRecord): McpTaskDetail {
-  const parent = t.parent_handle === null ? undefined : v.store.tasks.find(t.parent_handle);
+export function toMcpTaskDetail(v: ViewDeps, t: TaskRecord, visible?: ReadonlySet<string>): McpTaskDetail {
+  const shown = (x: TaskRecord): boolean => visible === undefined || visible.has(x.handle);
+  const found = t.parent_handle === null ? undefined : v.store.tasks.find(t.parent_handle);
+  const parent = found !== undefined && shown(found) ? found : undefined;
   return {
     task: toMcpTask(v, t),
     description: t.description,
     notes: t.notes,
     parent: parent === undefined ? null : toMcpTaskLink(parent),
-    children: v.store.tasks.children(t.handle).map(toMcpTaskLink),
+    children: v.store.tasks.children(t.handle).filter(shown).map(toMcpTaskLink),
     runs: v.store.runs.forTask(t.handle).map(toRunSummary),
     outward_actions: v.store.actions.forTask(t.handle).map(toActionRecord),
   };
