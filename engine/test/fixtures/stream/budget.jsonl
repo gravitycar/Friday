@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"sess-1","cwd":"__CWD__","permissionMode":"dontAsk","plugins":[{"name":"friday-ad-hoc"},{"name":"cc-plugin-easel"}],"plugin_errors":[],"skills":[],"mcp_servers":[{"name":"friday","status":"connected"}]}
+{"type":"result","subtype":"error_max_budget_usd","is_error":true,"result":"","total_cost_usd":5.03,"session_id":"sess-1","terminal_reason":"budget_exhausted"}

@@ -141,4 +141,23 @@ describe('exec', () => {
   it('runCommandOk returns stdout on success', async () => {
     assert.equal(await runCommandOk(node, js('console.log("ok")')), 'ok\n');
   });
+
+  it('stops a child that has already exited without throwing', async () => {
+    const proc = startProcess('/bin/sh', ['-c', 'exit 0']);
+    await proc.result;
+    assert.doesNotThrow(() => {
+      proc.stop();
+    });
+  });
+
+  it('stops from the stdout handler of a child that exits straight after writing', async () => {
+    for (let i = 0; i < 25; i++) {
+      const proc = startProcess('/bin/sh', ['-c', 'echo up'], {
+        onStdoutLine: () => {
+          proc.stop();
+        },
+      });
+      await assert.doesNotReject(proc.result);
+    }
+  });
 });

@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"sess-1","cwd":"__CWD__","permissionMode":"dontAsk","plugins":[{"name":"friday-ad-hoc"},{"name":"cc-plugin-easel"}],"plugin_errors":[],"skills":[],"mcp_servers":[{"name":"friday","status":"connected"}]}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1797209400,"rateLimitType":"five_hour"}}
+{"type":"result","subtype":"success","is_error":true,"result":"You have hit a limit","total_cost_usd":0,"session_id":"sess-1","api_error_status":429,"terminal_reason":"blocking_limit"}

@@ -13,6 +13,8 @@ import {
   expandHome,
   InvalidRootError,
   logsDir,
+  runFilesRoot,
+  snapshotsRoot,
   SocketPathTooLongError,
   workRoot,
 } from '../src/paths.js';
@@ -113,5 +115,17 @@ describe('paths', () => {
       () => apiSocketPath(),
       (e: Error) => e instanceof SocketPathTooLongError && /\d+ bytes/.test(e.message),
     );
+  });
+});
+
+describe('run folders', () => {
+  afterEach(() => {
+    restoreRoot();
+  });
+
+  it('keeps run files in app support and snapshots under the work root', () => {
+    const root = tempRoot();
+    assert.equal(runFilesRoot(), path.join(root, 'app-support', 'runs'));
+    assert.equal(snapshotsRoot(), path.join(root, 'work', 'snapshots'));
   });
 });

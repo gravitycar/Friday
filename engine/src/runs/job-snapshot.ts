@@ -1,0 +1,149 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { JobKey } from '../api/contract.js';
+import type { JobFile } from '../jobs/job-file.js';
+import { assertWorkPath, runGit } from '../workspace/git.js';
+import { JobSnapshotError, JobVersionUnavailableError } from './errors.js';
+
+export interface JobSnapshot {
+  dir: string;
+  pluginName: string;
+  skills: readonly string[];
+  commit: string;
+  dirty: boolean;
+}
+
+const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024;
+const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const COPIED_FOLDERS = ['skills', 'playbooks'];
+const ALLOWED_TOOLS_RE = /^\s*allowed-tools\s*:/im;
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+export function jobPluginName(key: JobKey): string {
+  return `friday-${key}`;
+}
+
+export async function jobVersion(checkout: string, job: JobFile): Promise<{ commit: string; dirty: boolean }> {
+  const config = { 'core.symlinks': 'true' };
+  let commit: string;
+  let status: string;
+  try {
+    commit = (await runGit(['-C', checkout, 'rev-parse', 'HEAD'], { config })).trim();
+    status = await runGit(['-C', checkout, 'status', '--porcelain', '--untracked-files=all', '--', `jobs/${job.key}`], {
+      config,
+    });
+  } catch (e) {
+    throw new JobVersionUnavailableError(checkout, e instanceof Error ? e.message : String(e));
+  }
+  let onDisk: string | null;
+  try {
+    onDisk = await fs.readFile(job.file, 'utf8');
+  } catch {
+    onDisk = null;
+  }
+  const dirty = status.trim() !== '' || onDisk === null || sha256(onDisk) !== sha256(job.text);
+  return { commit, dirty };
+}
+
+interface Tally {
+  bytes: number;
+  dirs: string[];
+  files: string[];
+}
+
+async function copyTree(from: string, to: string, tally: Tally): Promise<void> {
+  await fs.mkdir(to, { mode: 0o700 });
+  tally.dirs.push(to);
+  for (const entry of await fs.readdir(from)) {
+    const source = path.join(from, entry);
+    const target = path.join(to, entry);
+    const stat = await fs.lstat(source);
+    if (stat.isDirectory()) {
+      await copyTree(source, target, tally);
+    } else if (stat.isFile()) {
+      tally.bytes += stat.size;
+      if (tally.bytes > MAX_SNAPSHOT_BYTES)
+        throw new JobSnapshotError('The job folder is larger than 20 MiB, so it was not snapshotted.');
+      await fs.copyFile(source, target);
+      tally.files.push(target);
+    } else {
+      throw new JobSnapshotError(`${source} is a symlink or special file, so the job folder was not snapshotted.`);
+    }
+  }
+}
+
+async function readSkills(dir: string): Promise<string[]> {
+  const root = path.join(dir, 'skills');
+  let entries: string[];
+  try {
+    entries = await fs.readdir(root);
+  } catch {
+    return [];
+  }
+  const skills: string[] = [];
+  for (const name of entries) {
+    const folder = path.join(root, name);
+    if (!(await fs.stat(folder)).isDirectory()) continue;
+    if (!SKILL_NAME_RE.test(name)) throw new JobSnapshotError(`The skill folder name "${name}" is not valid.`);
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(folder, 'SKILL.md'), 'utf8');
+    } catch {
+      continue;
+    }
+    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+    if (front && ALLOWED_TOOLS_RE.test(front[1] as string))
+      throw new JobSnapshotError(`The skill ${name} declares allowed-tools, which a job may not do.`);
+    skills.push(name);
+  }
+  return skills.sort();
+}
+
+export async function snapshotJob(job: JobFile, checkout: string, dir: string): Promise<JobSnapshot> {
+  assertWorkPath(dir);
+  const { commit, dirty } = await jobVersion(checkout, job);
+  await fs.mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
+  await fs.mkdir(dir, { mode: 0o700 });
+  const tally: Tally = { bytes: 0, dirs: [dir], files: [] };
+  await fs.writeFile(path.join(dir, 'job.md'), job.text, { mode: 0o444 });
+  tally.files.push(path.join(dir, 'job.md'));
+  for (const name of COPIED_FOLDERS) {
+    const source = path.join(job.folder, name);
+    const stat = await fs.lstat(source).catch(() => null);
+    if (stat === null) continue;
+    if (stat.isSymbolicLink() || !stat.isDirectory())
+      throw new JobSnapshotError(`${source} is not a plain folder, so the job folder was not snapshotted.`);
+    await copyTree(source, path.join(dir, name), tally);
+  }
+  const skills = await readSkills(dir);
+  const manifestDir = path.join(dir, '.claude-plugin');
+  await fs.mkdir(manifestDir, { mode: 0o700 });
+  tally.dirs.push(manifestDir);
+  const manifest = path.join(manifestDir, 'plugin.json');
+  const pluginName = jobPluginName(job.key);
+  await fs.writeFile(
+    manifest,
+    `${JSON.stringify({ name: pluginName, version: `0.0.0-${commit.slice(0, 12)}`, description: `Friday ${job.key} job skills` })}\n`,
+    { mode: 0o444 },
+  );
+  tally.files.push(manifest);
+  for (const file of tally.files) await fs.chmod(file, 0o444);
+  for (const folder of [...tally.dirs].sort((a, b) => b.length - a.length)) await fs.chmod(folder, 0o555);
+  return { dir, pluginName, skills, commit, dirty };
+}
+
+async function unlockTree(dir: string): Promise<void> {
+  const stat = await fs.lstat(dir).catch(() => null);
+  if (stat === null || !stat.isDirectory()) return;
+  await fs.chmod(dir, 0o700);
+  for (const entry of await fs.readdir(dir)) await unlockTree(path.join(dir, entry));
+}
+
+export async function removeSnapshot(dir: string): Promise<void> {
+  await unlockTree(dir);
+  await fs.rm(dir, { recursive: true, force: true });
+}

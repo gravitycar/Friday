@@ -1,0 +1,1 @@
+{"type":"system","subtype":"init","session_id":"sess-1","cwd":"__CWD__","permissionMode":"dontAsk","plugins":[{"name":"friday-ad-hoc"},{"name":"metarouter"}],"plugin_errors":[],"skills":[],"mcp_servers":[{"name":"friday","status":"connected"}]}

@@ -37,6 +37,14 @@ export function workRoot(): string {
   return root ? path.join(root, 'work') : path.join(os.homedir(), 'Library', 'Friday');
 }
 
+export function runFilesRoot(): string {
+  return path.join(appSupportDir(), 'runs');
+}
+
+export function snapshotsRoot(): string {
+  return path.join(workRoot(), 'snapshots');
+}
+
 export function dbPath(): string {
   return path.join(appSupportDir(), 'friday.db');
 }

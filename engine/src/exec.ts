@@ -84,7 +84,8 @@ export function startProcess(cmd: string, args: readonly string[], opts: ExecOpt
     try {
       process.kill(-child.pid, sig);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ESRCH' && code !== 'EPERM') throw e;
     }
   };
   const stop = (): void => {

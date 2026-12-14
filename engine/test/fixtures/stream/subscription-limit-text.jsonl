@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"sess-1","cwd":"__CWD__","permissionMode":"dontAsk","plugins":[{"name":"friday-ad-hoc"},{"name":"cc-plugin-easel"}],"plugin_errors":[],"skills":[],"mcp_servers":[{"name":"friday","status":"connected"}]}
+{"type":"result","subtype":"success","is_error":true,"result":"You've hit your session limit · resets 3:45pm","total_cost_usd":0,"session_id":"sess-1"}
