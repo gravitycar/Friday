@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+engine/dist/
+*.log
+.env
+.env.*
+.build/
+.swiftpm/
+.claude/settings.local.json
