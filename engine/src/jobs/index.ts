@@ -5,3 +5,6 @@ export * from './job-writer.js';
 export * from './registry.js';
 export * from './schedule.js';
 export * from './template.js';
+export * from './error-items.js';
+export * from './library.js';
+export * from './live-mode-source.js';

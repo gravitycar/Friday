@@ -87,3 +87,12 @@ export class UnknownRepoError extends JobConfigError {
     super(`No repo "${project}" is configured in the engine settings.`);
   }
 }
+
+export class JobErrorItemConflictError extends JobConfigError {
+  constructor(
+    readonly job: JobKey,
+    readonly taskName: string,
+  ) {
+    super(`An open task "${taskName}" already uses the job file ref for ${job}, so no error item was opened.`);
+  }
+}
