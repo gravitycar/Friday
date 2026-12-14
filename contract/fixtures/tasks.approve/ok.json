@@ -18,14 +18,13 @@
       "job": "ad-hoc",
       "job_name": "Ask Friday",
       "ref": "sc-47293",
-      "ref_url": null,
+      "ref_url": "https://app.shortcut.com/metarouter/story/47293",
       "status": "new",
       "created_by": "agent",
       "awaiting_approval": false,
       "updated_at": "2026-12-14T15:52:00.000Z",
       "notes_first_line": "",
       "actions": [
-        "dismiss",
         "open"
       ]
     }

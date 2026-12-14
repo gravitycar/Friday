@@ -89,7 +89,7 @@ describe('actionsFor', () => {
     });
   }
 
-  it('matches every task row in the contract fixtures except an approved task that still offers Dismiss', () => {
+  it('matches every task row in the contract fixtures', () => {
     const mismatched: string[] = [];
     let checked = 0;
     for (const fx of loadFixtures()) {
@@ -111,11 +111,13 @@ describe('actionsFor', () => {
           refUrl: refUrl(row.ref, '/Users/mike/projects/Friday'),
         });
         checked++;
+        if (row.ref_url !== refUrl(row.ref, '/Users/mike/projects/Friday'))
+          mismatched.push(`${fx.file} ${row.handle} ref_url`);
         if (JSON.stringify(computed) !== JSON.stringify(row.actions)) mismatched.push(`${fx.file} ${row.handle}`);
       }
     }
     assert.ok(checked >= 8);
-    assert.deepEqual(mismatched, ['tasks.approve/ok.json tk_ad6hc5tqm2vy4rbe']);
+    assert.deepEqual(mismatched, []);
   });
 });
 

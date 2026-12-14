@@ -37,6 +37,11 @@ function refusal(code: RefusalCode, message: string, field: string | null = null
   return { code, message, field };
 }
 
+export function jobFileProblemsText(err: JobFileInvalidError): string {
+  const text = err.problems.map((p) => (p.line === null ? p.message : `line ${p.line}: ${p.message}`)).join('; ');
+  return text === '' ? err.message : text;
+}
+
 export function toApiError(err: unknown, log: Logger): ApiError {
   if (err instanceof ApiRefusal) return refusal(err.code, err.message, err.field);
   if (err instanceof TaskNotFoundError) return refusal('not_found', 'Friday has no such task.');
@@ -52,9 +57,7 @@ export function toApiError(err: unknown, log: Logger): ApiError {
   if (err instanceof JobFileChangedError) return refusal('not_allowed', err.message);
   if (err instanceof InvalidJobValueError) return refusal('invalid_value', err.message, err.field);
   if (err instanceof JobFileInvalidError) {
-    const first = err.problems[0];
-    const text = err.problems.map((p) => (p.line === null ? p.message : `line ${p.line}: ${p.message}`)).join('; ');
-    return refusal('invalid_value', text === '' ? err.message : text, first?.field ?? null);
+    return refusal('invalid_value', jobFileProblemsText(err), err.problems[0]?.field ?? null);
   }
   if (err instanceof JobFileFormatError) return refusal('invalid_value', err.message, err.field);
   if (err instanceof EngineSettingsError) return refusal('invalid_value', err.message, err.field);

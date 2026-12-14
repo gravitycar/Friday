@@ -17,7 +17,7 @@ import { ENGINE_VERSION } from '../version.js';
 import type { WorkFolders } from '../workspace/work-folders.js';
 import { engineSettingsPath } from '../paths.js';
 import { API_VERSION, type EngineStatus, type ItemAction, type JobFieldChange, type TaskRow } from './contract.js';
-import { ApiRefusal } from './errors.js';
+import { ApiRefusal, jobFileProblemsText } from './errors.js';
 import { buildResumeCommand, DEFAULT_BARTLEBY_TARGET, type BartlebyResumeTarget } from './resume.js';
 import type { Handlers } from './server.js';
 import { allJobViews, toJobView, toTaskDetail, toTaskRow, toNextRuns, handledRange, type ViewDeps } from './views.js';
@@ -101,9 +101,7 @@ export function createHandlers(deps: ApiDeps): Handlers {
       return await run();
     } catch (err) {
       if (err instanceof JobFileInvalidError) {
-        const first = err.problems[0];
-        const text = err.problems.map((p) => (p.line === null ? p.message : `line ${p.line}: ${p.message}`)).join('; ');
-        throw new ApiRefusal('invalid_value', text === '' ? err.message : text, first?.field ?? change.field);
+        throw new ApiRefusal('invalid_value', jobFileProblemsText(err), err.problems[0]?.field ?? change.field);
       }
       throw err;
     }
