@@ -378,3 +378,16 @@ describe('the token', () => {
     await m.withClone(PROJECT, (c) => c.fetch(['+refs/heads/master:refs/remotes/origin/master']));
   });
 });
+
+describe('clone path symlinks', () => {
+  it('refuses a symlink at a middle segment of a deeper project path', async () => {
+    const rig = await makeRig();
+    rig.settings.repos.push({ project: 'grp/sub/proj', default_branch: 'master', test_only: false });
+    const clonesRoot = path.join(rig.root, 'work', 'clones');
+    fs.mkdirSync(clonesRoot, { recursive: true });
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-outside-'));
+    fs.symlinkSync(outside, path.join(clonesRoot, 'grp'));
+    await assert.rejects(rig.clones.ensureClone('grp/sub/proj'), UnsafeWorkPathError);
+    assert.deepEqual(fs.readdirSync(outside), []);
+  });
+});

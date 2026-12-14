@@ -205,6 +205,8 @@ export class WorkFolders {
     return this.mutex.run(`task:${handle}`, async () => {
       const layout = await this.layout();
       const folder = path.join(layout.scratch, handle);
+      const existing = await fs.promises.lstat(folder).catch(() => null);
+      if (existing?.isSymbolicLink()) throw new UnsafeWorkPathError(`${folder} is a symlink`);
       await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 });
       return { kind: 'scratch' as const, handle, path: await fs.promises.realpath(folder) };
     });
@@ -304,7 +306,11 @@ export class WorkFolders {
     let removed = there;
     if (owner) {
       await this.mutex.run(`clone:${owner.project}`, async () => {
-        await runGit(['--git-dir', owner.gitDir, 'worktree', 'remove', '--force', '--force', folder]);
+        const listing = await runGit(['--git-dir', owner.gitDir, 'worktree', 'list', '--porcelain']);
+        const registered = listing.split('\n').includes(`worktree ${folder}`);
+        if (registered) {
+          await runGit(['--git-dir', owner.gitDir, 'worktree', 'remove', '--force', '--force', folder]);
+        }
         await runGit(['--git-dir', owner.gitDir, 'worktree', 'prune']);
         await runGit(['--git-dir', owner.gitDir, 'update-ref', '-d', taskRef]);
       });

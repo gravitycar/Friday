@@ -259,3 +259,20 @@ describe('ref cleanup', () => {
     assert.deepEqual(await rig.folders.sweep(() => undefined), { removed: [], kept: [], failed: [] });
   });
 });
+
+describe('folders the clone no longer knows', () => {
+  it('removes a worktree whose clone lost its record of it, in remove and in the sweep', async () => {
+    const rig = await rigAt();
+    await rig.addMr(7, { 'a.txt': 'a' });
+    await rig.addMr(8, { 'b.txt': 'b' });
+    await rig.folders.prepareMrWorktree(handle(0), MR);
+    await rig.folders.prepareMrWorktree(handle(1), { project: PROJECT, iid: 8 });
+    const gitDir = await rig.clones.withClone(PROJECT, (c) => Promise.resolve(c.gitDir));
+    fs.rmSync(path.join(gitDir, 'worktrees'), { recursive: true, force: true });
+    assert.equal(await rig.folders.remove(handle(0)), true);
+    assert.equal(fs.existsSync(worktreePath(rig, handle(0))), false);
+    const r = await rig.folders.sweep(lookupOf({ [handle(1)]: { closedAt: daysAgo(8) } }));
+    assert.deepEqual(r, { removed: [handle(1)], kept: [], failed: [] });
+    assert.equal(fs.existsSync(worktreePath(rig, handle(1))), false);
+  });
+});

@@ -141,8 +141,13 @@ export class CloneManager {
     const remote = this.remoteInfo(project);
     ensureDir(this.root);
     await this.assertNotSymlink(this.root);
+    const segments = path.relative(this.root, path.dirname(target)).split(path.sep).filter(Boolean);
+    let walked = this.root;
+    for (const segment of segments) {
+      walked = path.join(walked, segment);
+      await this.assertNotSymlink(walked);
+    }
     ensureDir(path.dirname(target));
-    await this.assertNotSymlink(path.dirname(target));
     const extra: Record<string, string> = remote.scheme === 'file' ? { 'protocol.file.allow': 'always' } : {};
 
     if (await this.assertNotSymlink(target)) {

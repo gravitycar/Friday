@@ -547,3 +547,13 @@ describe('a hostile MR', () => {
     }
   });
 });
+
+describe('scratch folder symlinks', () => {
+  it('refuses a symlink at the scratch folder path', async () => {
+    const rig = await makeRig();
+    await rig.folders.init();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-outside-'));
+    fs.symlinkSync(outside, path.join(rig.root, 'work', 'scratch', H));
+    await assert.rejects(rig.folders.prepareScratch(H), UnsafeWorkPathError);
+  });
+});
