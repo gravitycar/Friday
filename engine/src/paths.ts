@@ -36,6 +36,10 @@ export function dbPath(): string {
   return path.join(appSupportDir(), 'friday.db');
 }
 
+export function engineSettingsPath(): string {
+  return path.join(appSupportDir(), 'settings.json');
+}
+
 export function apiSocketPath(): string {
   const socket = path.join(appSupportDir(), 'engine.sock');
   const length = Buffer.byteLength(socket);

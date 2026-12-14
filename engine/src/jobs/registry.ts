@@ -1,0 +1,152 @@
+import type { Host, JobField, JobKey, OutwardAction } from '../api/contract.js';
+
+export type ProfileName = 'mac-reader' | 'bartleby-builder';
+export type PrecheckId = 'reviews' | 'mr-comments' | 'pipelines' | 'rebases';
+export type CommandLineTemplate = readonly string[];
+export type OptionValue = string | number;
+export type OptionSpec =
+  | { type: 'enum'; values: readonly string[]; default: string }
+  | { type: 'integer'; min: number; max: number; default: number };
+export interface PlaceholderDef {
+  name: string;
+  description: string;
+}
+export interface HostRunSpec {
+  profile: ProfileName;
+  commandLines: readonly CommandLineTemplate[];
+}
+
+export interface JobDefinition {
+  key: JobKey;
+  scheduled: boolean;
+  defaultHost: Host;
+  hosts: Readonly<Partial<Record<Host, HostRunSpec>>>;
+  outwardActions: readonly OutwardAction[];
+  placeholders: readonly PlaceholderDef[];
+  options: Readonly<Record<string, OptionSpec>>;
+  precheck: PrecheckId | null;
+}
+
+export const JOB_KEYS: readonly JobKey[] = ['reviews', 'mr-comments', 'pipelines', 'rebases', 'ad-hoc'];
+export const MODEL_ALIASES = ['opus', 'sonnet', 'haiku'] as const;
+export type ModelAlias = (typeof MODEL_ALIASES)[number];
+
+export const COMMON_PLACEHOLDERS: readonly PlaceholderDef[] = [
+  { name: 'task_name', description: "The task's name" },
+  { name: 'task_ref', description: 'The thing the task is about' },
+  { name: 'mode', description: 'dry-run or live' },
+  { name: 'job_dir', description: "Absolute path of the run's read-only copy of this job folder" },
+];
+
+const ALL_ACTIONS: readonly OutwardAction[] = [
+  'reply_to_thread',
+  'resolve_thread',
+  'award_emoji',
+  'post_review_note',
+  'post_mr_comment',
+  'retry_job',
+  'rebase_mr',
+  'push_branch',
+  'force_push_branch',
+];
+
+const macReader: HostRunSpec = { profile: 'mac-reader', commandLines: [] };
+const bartlebyBuilder: HostRunSpec = { profile: 'bartleby-builder', commandLines: [] };
+
+function def(d: JobDefinition): JobDefinition {
+  return d;
+}
+
+export const JOB_REGISTRY: Readonly<Record<JobKey, JobDefinition>> = {
+  reviews: def({
+    key: 'reviews',
+    scheduled: true,
+    defaultHost: 'mac',
+    hosts: { mac: macReader },
+    outwardActions: ['post_review_note', 'post_mr_comment'],
+    placeholders: [
+      { name: 'mr_url', description: 'The merge request URL' },
+      { name: 'head_sha', description: "The merge request's current head commit" },
+      { name: 'last_reviewed_sha', description: 'The head commit of the last review' },
+    ],
+    options: {
+      review_effort: { type: 'enum', values: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
+    },
+    precheck: 'reviews',
+  }),
+  'mr-comments': def({
+    key: 'mr-comments',
+    scheduled: true,
+    defaultHost: 'mac',
+    hosts: { mac: macReader, bartleby: bartlebyBuilder },
+    outwardActions: ['reply_to_thread', 'resolve_thread', 'award_emoji', 'push_branch'],
+    placeholders: [
+      { name: 'mr_url', description: 'The merge request URL' },
+      { name: 'threads', description: 'The unresolved threads to handle' },
+    ],
+    options: {},
+    precheck: 'mr-comments',
+  }),
+  pipelines: def({
+    key: 'pipelines',
+    scheduled: true,
+    defaultHost: 'mac',
+    hosts: { mac: macReader },
+    outwardActions: ['retry_job'],
+    placeholders: [
+      { name: 'mr_url', description: 'The merge request URL' },
+      { name: 'head_sha', description: "The merge request's current head commit" },
+      { name: 'failed_jobs', description: 'The failed pipeline jobs' },
+    ],
+    options: { retry_limit: { type: 'integer', min: 0, max: 2, default: 2 } },
+    precheck: 'pipelines',
+  }),
+  rebases: def({
+    key: 'rebases',
+    scheduled: true,
+    defaultHost: 'bartleby',
+    hosts: { bartleby: bartlebyBuilder },
+    outwardActions: ['rebase_mr', 'force_push_branch'],
+    placeholders: [
+      { name: 'mr_url', description: 'The merge request URL' },
+      { name: 'source_branch', description: "The merge request's source branch" },
+      { name: 'target_branch', description: "The merge request's target branch" },
+      { name: 'last_seen_sha', description: 'The target branch commit last seen' },
+    ],
+    options: {},
+    precheck: 'rebases',
+  }),
+  'ad-hoc': def({
+    key: 'ad-hoc',
+    scheduled: false,
+    defaultHost: 'mac',
+    hosts: { mac: macReader, bartleby: bartlebyBuilder },
+    outwardActions: ALL_ACTIONS,
+    placeholders: [{ name: 'task_prompt', description: "The task's prompt" }],
+    options: {},
+    precheck: null,
+  }),
+};
+
+export const SCHEDULED_FIELDS: readonly JobField[] = ['enabled', 'mode', 'schedule', 'timezone', 'model', 'budget_usd'];
+export const UNSCHEDULED_FIELDS: readonly JobField[] = ['mode', 'model', 'budget_usd'];
+
+export function isJobKey(s: string): s is JobKey {
+  return (JOB_KEYS as readonly string[]).includes(s);
+}
+
+export function jobDefinition(key: JobKey): JobDefinition {
+  return JOB_REGISTRY[key];
+}
+
+export function allowedPlaceholders(d: JobDefinition): ReadonlySet<string> {
+  return new Set([
+    ...COMMON_PLACEHOLDERS.map((p) => p.name),
+    ...d.placeholders.map((p) => p.name),
+    ...Object.keys(d.options),
+  ]);
+}
+
+export function editableFields(d: JobDefinition): readonly JobField[] {
+  return d.scheduled ? SCHEDULED_FIELDS : UNSCHEDULED_FIELDS;
+}

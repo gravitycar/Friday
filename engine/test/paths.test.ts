@@ -8,6 +8,7 @@ import {
   appSupportDir,
   dbPath,
   engineLogPath,
+  engineSettingsPath,
   ensureDir,
   expandHome,
   InvalidRootError,
@@ -34,6 +35,11 @@ describe('paths', () => {
     assert.equal(logsDir(), path.join(home, 'Library', 'Logs', 'Friday'));
     assert.ok(engineLogPath().endsWith('engine.log'));
     assert.ok(!dbPath().startsWith(path.join(home, '.friday')));
+  });
+
+  it('puts the engine settings file in the app support folder', () => {
+    tempRoot();
+    assert.equal(engineSettingsPath(), path.join(appSupportDir(), 'settings.json'));
   });
 
   it('follows the override, read on each call', () => {
