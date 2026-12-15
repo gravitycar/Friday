@@ -88,6 +88,11 @@ if pgrep -f "$RUNNING_BIN" >/dev/null 2>&1; then
     fi
 fi
 
+if [[ -e "$DEST/Friday.app" ]]; then
+    EXISTING="$(plutil -extract CFBundleIdentifier raw "$DEST/Friday.app/Contents/Info.plist" 2>/dev/null || true)"
+    [[ "$EXISTING" == "$IDENTIFIER" ]] || fail "$DEST/Friday.app is not Friday ($IDENTIFIER); move it away and run again"
+fi
+
 rm -rf "$DEST/Friday.app.installing"
 ditto "$STAGE" "$DEST/Friday.app.installing"
 rm -rf "$DEST/Friday.app"

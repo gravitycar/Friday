@@ -82,6 +82,22 @@ import Testing
         }
     }
 
+    @Test func errorReplyWithoutRidKeyIsAProtocolViolation() async throws {
+        let server = try FakeEngineServer { _ in
+            .line("{\"v\":1,\"ok\":false,\"error\":{\"code\":\"engine_error\",\"message\":\"boom\",\"field\":null}}")
+        }
+        defer { server.stop() }
+        do {
+            _ = try await client(server).call(Api.engineStatus, EmptyParams())
+            Issue.record("expected a throw")
+        } catch let error as EngineClientError {
+            guard case .protocolViolation = error else {
+                Issue.record("wrong error \(error)")
+                return
+            }
+        }
+    }
+
     @Test func missingSocketIsUnreachable() async {
         let path = FakeEngineServer.makePath()
         let client = EngineClient(transport: UnixSocketTransport(path: path), socketPath: path)

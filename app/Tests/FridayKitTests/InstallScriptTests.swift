@@ -146,6 +146,42 @@ private final class Sandbox {
         #expect(try FileManager.default.contentsOfDirectory(atPath: dest.path) == ["Friday.app"])
     }
 
+    private func refusesForeignApp(plist: String?) throws {
+        let box = try Sandbox()
+        let script = try box.installScript()
+        let dest = box.root.appendingPathComponent("dest")
+        let foreign = dest.appendingPathComponent("Friday.app/Contents")
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        let marker = dest.appendingPathComponent("Friday.app/keep")
+        try "x".write(to: marker, atomically: true, encoding: .utf8)
+        if let plist {
+            try plist.write(to: foreign.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+        }
+        let result = try box.run("/bin/bash", [script.path, "--dest", dest.path])
+        #expect(result.status != 0)
+        #expect(result.output.contains("is not Friday"))
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dest.path) == ["Friday.app"])
+        let left = try FileManager.default.contentsOfDirectory(atPath: foreign.path)
+        #expect(left == (plist == nil ? [] : ["Info.plist"]))
+    }
+
+    @Test func anotherProductsAppIsLeftInPlace() throws {
+        let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.other</string></dict></plist>
+            """
+        try refusesForeignApp(plist: plist)
+    }
+
+    @Test func anAppWithoutAnInfoPlistIsLeftInPlace() throws {
+        try refusesForeignApp(plist: nil)
+    }
+
+    @Test func anAppWithAnUnreadableInfoPlistIsLeftInPlace() throws {
+        try refusesForeignApp(plist: "not a plist")
+    }
+
     @Test func rootIsRefusedBeforeAnyBuild() throws {
         let box = try Sandbox()
         let script = try box.installScript(refusingRootCheckDisabled: true)

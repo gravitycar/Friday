@@ -11,6 +11,17 @@ struct ResponseHead: Decodable {
     let v: Int
     let rid: String?
     let ok: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case v, rid, ok
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        v = try container.decode(Int.self, forKey: .v)
+        rid = try container.decode(String?.self, forKey: .rid)
+        ok = try container.decode(Bool.self, forKey: .ok)
+    }
 }
 
 struct SuccessBody<R: Decodable>: Decodable {
