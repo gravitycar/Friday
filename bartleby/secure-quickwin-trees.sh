@@ -35,19 +35,26 @@ fi
 install -d -o root -g 0 -m 0755 "$ROOT"
 chmod g-s "$ROOT"
 
-for t in bin toolchains etc env runs work quarantine; do
+for t in bin toolchains etc env runs work; do
   [ ! -L "$ROOT/$t" ] || fail "$ROOT/$t is a symlink; remove it by hand"
 done
-install -d -o root -g 0 -m 0700 "$ROOT/quarantine"
-
-stamp=$(date +%Y%m%d%H%M%S)
+q=$(mktemp -d "$ROOT/quarantine.XXXXXX")
+chmod 0700 "$q"
+moved=0
 set_aside() {
-  mv "$1" "$ROOT/quarantine/$(basename "$1").$stamp"
-  echo "secure-quickwin-trees: moved $1 to $ROOT/quarantine" >&2
+  moved=$((moved + 1))
+  local dest="$q/$moved-$(basename "$1")"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then fail "$dest already exists"; fi
+  mv -- "$1" "$dest"
+  echo "secure-quickwin-trees: moved $1 to $dest" >&2
 }
 foreign() {
   [ -n "$(find "$1" ! -user "$OWNER" ! -user root -print)" ]
 }
+
+if [ "$trusted" = no ] && { [ -e "$ROOT/quarantine" ] || [ -L "$ROOT/quarantine" ]; }; then
+  set_aside "$ROOT/quarantine"
+fi
 
 for t in toolchains etc; do
   p=$ROOT/$t

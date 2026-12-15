@@ -82,10 +82,17 @@ function populate(r: Rig): void {
   fs.writeFileSync(path.join(r.root, 'bin', 'quickwin-claude.sh'), 'poc');
 }
 
+function setAside(r: Rig): string[] {
+  return fs
+    .readdirSync(r.root)
+    .filter((n) => n.startsWith('quarantine.'))
+    .flatMap((d) => fs.readdirSync(path.join(r.root, d)));
+}
+
 const touchesVictim = (r: Rig): boolean => r.logLines().some((l) => l.includes(r.victim));
 
 describe('quickwin tree provisioning', () => {
-  for (const name of ['work', 'env', 'bin', 'quarantine']) {
+  for (const name of ['work', 'env', 'bin']) {
     it(`refuses a symlinked ${name} folder before touching its target`, async () => {
       const r = rig();
       populate(r);
@@ -124,7 +131,7 @@ describe('quickwin tree provisioning', () => {
     assert.equal(res.code, 0, res.stderr);
     assert.ok(fs.existsSync(path.join(r.root, 'toolchains', 'node-22.23.4', 'bin', 'node')));
     assert.ok(fs.existsSync(path.join(r.root, 'etc', 'gitconfig')));
-    assert.deepEqual(fs.readdirSync(path.join(r.root, 'quarantine')), []);
+    assert.deepEqual(setAside(r), []);
     assert.ok(r.logLines().some((l) => l === `chown -hR mike:mike ${path.join(r.root, 'toolchains')}`));
     assert.ok(r.logLines().some((l) => l === `chown -hR mike:quickwin ${path.join(r.root, 'runs')}`));
   });
@@ -136,9 +143,9 @@ describe('quickwin tree provisioning', () => {
     assert.equal(res.code, 0, res.stderr);
     assert.ok(!fs.existsSync(path.join(r.root, 'toolchains', 'node-22.23.4')));
     assert.ok(!fs.existsSync(path.join(r.root, 'etc', 'gitconfig')));
-    const moved = fs.readdirSync(path.join(r.root, 'quarantine'));
-    assert.ok(moved.some((n) => n.startsWith('toolchains.')));
-    assert.ok(moved.some((n) => n.startsWith('etc.')));
+    const moved = setAside(r);
+    assert.ok(moved.some((n) => n.endsWith('-toolchains')));
+    assert.ok(moved.some((n) => n.endsWith('-etc')));
     assert.ok(fs.existsSync(path.join(r.root, 'bin', 'quickwin-claude.sh')));
   });
 
@@ -149,8 +156,8 @@ describe('quickwin tree provisioning', () => {
     const res = await r.run({ foreign: [planted] });
     assert.equal(res.code, 0, res.stderr);
     assert.ok(!fs.existsSync(planted));
-    const moved = fs.readdirSync(path.join(r.root, 'quarantine'));
-    assert.ok(moved.some((n) => n.startsWith('toolchains.')));
+    const moved = setAside(r);
+    assert.ok(moved.some((n) => n.endsWith('-toolchains')));
     assert.ok(fs.existsSync(path.join(r.root, 'etc', 'gitconfig')));
   });
 
@@ -175,7 +182,73 @@ describe('quickwin tree provisioning', () => {
     populate(r);
     const res = await r.run({ foreign: [path.join(r.root, 'bin')] });
     assert.equal(res.code, 0, res.stderr);
-    assert.ok(fs.readdirSync(path.join(r.root, 'quarantine')).some((n) => n.startsWith('bin.')));
+    assert.ok(setAside(r).some((n) => n.endsWith('-bin')));
+  });
+
+  it('makes a fresh root-only quarantine folder each run', async () => {
+    const r = rig();
+    populate(r);
+    await r.run({ trusted: false });
+    fs.mkdirSync(path.join(r.root, 'toolchains', 'node-22.23.4', 'bin'), { recursive: true });
+    await r.run({ trusted: false });
+    const fresh = fs.readdirSync(r.root).filter((n) => n.startsWith('quarantine.'));
+    assert.equal(fresh.length, 2);
+    for (const d of fresh) assert.equal(fs.statSync(path.join(r.root, d)).mode & 0o777, 0o700);
+  });
+
+  it('never writes into an old quarantine folder when the root was trusted', async () => {
+    const r = rig();
+    populate(r);
+    fs.mkdirSync(path.join(r.root, 'quarantine'));
+    fs.writeFileSync(path.join(r.root, 'quarantine', 'old.txt'), 'old');
+    const res = await r.run({ foreign: [path.join(r.root, 'etc')] });
+    assert.equal(res.code, 0, res.stderr);
+    assert.deepEqual(fs.readdirSync(path.join(r.root, 'quarantine')), ['old.txt']);
+    assert.ok(setAside(r).some((n) => n.endsWith('-etc')));
+  });
+
+  it('moves an untrusted old quarantine folder aside whole', async () => {
+    const r = rig();
+    populate(r);
+    fs.mkdirSync(path.join(r.root, 'quarantine'));
+    fs.writeFileSync(path.join(r.root, 'quarantine', 'planted.txt'), 'x');
+    const res = await r.run({ trusted: false });
+    assert.equal(res.code, 0, res.stderr);
+    assert.ok(!fs.existsSync(path.join(r.root, 'quarantine')));
+    const fresh = fs.readdirSync(r.root).filter((n) => n.startsWith('quarantine.'));
+    assert.equal(fresh.length, 1);
+    const dir = path.join(r.root, fresh[0] ?? '');
+    const old = fs.readdirSync(dir).find((n) => n.endsWith('-quarantine')) ?? '';
+    assert.ok(old);
+    assert.deepEqual(fs.readdirSync(path.join(dir, old)), ['planted.txt']);
+  });
+
+  it('moves an untrusted old quarantine symlink aside without following it', async () => {
+    const r = rig();
+    populate(r);
+    fs.symlinkSync(r.victim, path.join(r.root, 'quarantine'));
+    const res = await r.run({ trusted: false });
+    assert.equal(res.code, 0, res.stderr);
+    assert.ok(!fs.existsSync(path.join(r.root, 'quarantine')));
+    const fresh = fs.readdirSync(r.root).filter((n) => n.startsWith('quarantine.'));
+    const link = path.join(r.root, fresh[0] ?? '', '1-quarantine');
+    assert.ok(fs.lstatSync(link).isSymbolicLink());
+    assert.deepEqual(fs.readdirSync(r.victim), []);
+    assert.ok(!touchesVictim(r));
+  });
+
+  it('refuses a move whose destination already exists', async () => {
+    const r = rig();
+    populate(r);
+    const taken = path.join(r.base, 'taken');
+    fs.mkdirSync(taken);
+    fs.writeFileSync(path.join(taken, '1-toolchains'), 'precious');
+    exe(path.join(r.base, 'fakes', 'mktemp'), `echo ${taken}`);
+    const res = await r.run({ trusted: false });
+    assert.equal(res.code, 1);
+    assert.match(res.stderr, /already exists/);
+    assert.equal(fs.readFileSync(path.join(taken, '1-toolchains'), 'utf8'), 'precious');
+    assert.ok(fs.existsSync(path.join(r.root, 'toolchains', 'node-22.23.4', 'bin', 'node')));
   });
 });
 
