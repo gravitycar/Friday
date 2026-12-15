@@ -28,6 +28,17 @@ function isPush(entry: Record<string, unknown>): boolean {
   return PUSH_ACTIONS.includes(entry['action'] as string);
 }
 
+const NOTE_LIMIT = 32_000;
+const NOTES_CUT = '\n[notes cut]';
+const PROBLEMS_LIMIT = 8_000;
+
+function fitNote(text: string, limit = NOTE_LIMIT): string {
+  const chars = Array.from(text);
+  if (chars.length <= limit) return text;
+  const keep = Array.from(NOTES_CUT).length;
+  return `${chars.slice(0, limit - keep).join('')}${NOTES_CUT}`;
+}
+
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -37,7 +48,7 @@ export function createHandbackProcessor(deps: HandbackProcessorDeps): HandbackPr
   const root = deps.root ?? path.join(workRoot(), 'handback');
 
   const refuseOutbox = (handle: string, problem: string): { reported: boolean } => {
-    store.tasks.escalate(handle, `Friday refused the run's outbox: ${problem}`);
+    store.tasks.escalate(handle, fitNote(`Friday refused the run's outbox: ${problem}`));
     return { reported: true };
   };
 
@@ -134,13 +145,17 @@ export function createHandbackProcessor(deps: HandbackProcessorDeps): HandbackPr
 
     const finish = outbox.finish;
     if (problems.length > 0) {
-      const extra = finish?.notes ? `\n\nThe run's own notes:\n${finish.notes}` : '';
-      store.tasks.escalate(handle, `Friday refused part of the run's outbox:\n- ${problems.join('\n- ')}${extra}`);
+      const head = fitNote(`Friday refused part of the run's outbox:\n- ${problems.join('\n- ')}`, PROBLEMS_LIMIT);
+      const room = NOTE_LIMIT - Array.from(head).length - 2;
+      const ownNotes = finish?.notes.trim() ?? '';
+      const extra =
+        ownNotes === '' || room < 100 ? '' : `\n\nThe run's own notes:\n${fitNote(`${ownNotes}`, room - 30)}`;
+      store.tasks.escalate(handle, fitNote(`${head}${extra}`));
       return { reported: true };
     }
     if (finish === undefined) return { reported: false };
     if (finish.status === 'needs feedback') {
-      store.tasks.escalate(handle, finish.notes);
+      store.tasks.escalate(handle, fitNote(finish.notes));
       return { reported: true };
     }
     const hook = deps.hooks?.[ctx.task.job];
@@ -148,12 +163,12 @@ export function createHandbackProcessor(deps: HandbackProcessorDeps): HandbackPr
       try {
         await hook(store.tasks.get(handle), outcomes);
       } catch (err) {
-        store.tasks.escalate(handle, `Friday could not finish the task's follow-up: ${message(err)}`);
+        store.tasks.escalate(handle, fitNote(`Friday could not finish the task's follow-up: ${message(err)}`));
         return { reported: true };
       }
     }
     store.tasks.close(handle, 'done-auto', {
-      ...(finish.notes === '' ? {} : { note: finish.notes }),
+      ...(finish.notes.trim() === '' ? {} : { note: fitNote(finish.notes) }),
       whenChildrenOpen: 'wait',
     });
     return { reported: true };

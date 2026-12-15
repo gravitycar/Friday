@@ -225,6 +225,57 @@ describe('handback processor', () => {
       assert.equal(s.r.fake.writes().length, 0);
     });
 
+    it('keeps the escalation note within the limit when the run wrote huge notes', async () => {
+      const s = await setup();
+      const t = s.r.task('mr-comments');
+      const out = await s.run(t, {
+        outbox: json([{ action: 'approve_mr' }], { status: 'done-auto', notes: 'n'.repeat(31_900) }),
+      });
+      assert.deepEqual(out, { reported: true });
+      assert.equal(status(s, t.handle), 'needs feedback');
+      const note = notes(s, t.handle);
+      assert.match(note, /"approve_mr" is not an outward action/);
+      assert.ok(Array.from(note).length <= 32_000);
+      assert.match(note, /\[notes cut\]/);
+    });
+
+    it('closes with a capped note when a done-auto finish has maximum-length notes', async () => {
+      const s = await setup();
+      const t = s.r.task('mr-comments');
+      await s.run(t, { outbox: json([], { status: 'done-auto', notes: 'n'.repeat(32_000) }) });
+      assert.equal(status(s, t.handle), 'done-auto');
+    });
+
+    it('caps a very long refused-request list and still escalates within the limit', async () => {
+      const s = await setup();
+      const t = s.r.task('mr-comments');
+      const actions = Array.from({ length: 50 }, (_, i) => ({ action: `bogus_${i}_${'x'.repeat(400)}` }));
+      const out = await s.run(t, { outbox: json(actions, { status: 'done-auto', notes: 'short own notes' }) });
+      assert.deepEqual(out, { reported: true });
+      assert.equal(status(s, t.handle), 'needs feedback');
+      const note = notes(s, t.handle);
+      assert.match(note, /^Friday refused part of the run's outbox:/);
+      assert.match(note, /is not an outward action/);
+      assert.match(note, /\[notes cut\]/);
+      assert.ok(Array.from(note).length <= 32_000);
+    });
+
+    it('closes done-auto without throwing when the finish note is only whitespace', async () => {
+      const s = await setup();
+      const t = s.r.task('mr-comments');
+      const out = await s.run(t, { outbox: json([], { status: 'done-auto', notes: '   \n\t  ' }) });
+      assert.deepEqual(out, { reported: true });
+      assert.equal(status(s, t.handle), 'done-auto');
+    });
+
+    it('does not repeat whitespace-only run notes in a refusal escalation', async () => {
+      const s = await setup();
+      const t = s.r.task('mr-comments');
+      await s.run(t, { outbox: json([{ action: 'approve_mr' }], { status: 'done-auto', notes: '  \n ' }) });
+      assert.equal(status(s, t.handle), 'needs feedback');
+      assert.doesNotMatch(notes(s, t.handle), /own notes/);
+    });
+
     it('refuses an unknown action name and records no row', async () => {
       const s = await setup();
       const t = s.r.task('mr-comments');
