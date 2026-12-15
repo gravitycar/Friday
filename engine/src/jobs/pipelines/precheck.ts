@@ -12,13 +12,13 @@ export interface FailedJobLine {
 
 export const FAILED_JOBS_MAX_CHARS = 8000;
 
-export const MERGE_REQUEST_REF_PREFIX = 'refs/merge-requests/';
-
 export function failedHeadPipeline(detail: MRDetail): Pipeline | null {
   const pipeline = detail.head_pipeline;
   if (pipeline === null || pipeline.status !== 'failed') return null;
-  if (pipeline.sha !== detail.sha && !pipeline.ref.startsWith(MERGE_REQUEST_REF_PREFIX)) return null;
-  return pipeline;
+  if (pipeline.sha === detail.sha) return pipeline;
+  const mergeRef = `refs/merge-requests/${detail.iid}/merge`;
+  const trainRef = `refs/merge-requests/${detail.iid}/train`;
+  return pipeline.ref === mergeRef || pipeline.ref === trainRef ? pipeline : null;
 }
 
 export function failedJobs(jobs: readonly Job[]): Job[] {

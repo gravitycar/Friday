@@ -221,6 +221,36 @@ describe('pipelinesPrecheck findings', () => {
     assert.equal(result.findings.length, 0);
   });
 
+  const withRef = (sha: string, ref: string) =>
+    oneFailure({
+      pipelines: { [REF]: [{ id: 100, sha, status: 'failed', ref }] },
+      mrs: [{ iid: 5, sha: SHA_A, title: 'Add audit log', headPipeline: 100 }],
+    });
+
+  it('ignores a detached merge request pipeline on an old commit', async () => {
+    const { result } = await scan(withRef(SHA_B, 'refs/merge-requests/5/head'));
+    assert.equal(result.findings.length, 0);
+  });
+
+  it('finds a detached merge request pipeline on the head commit', async () => {
+    const { result } = await scan(withRef(SHA_A, 'refs/merge-requests/5/head'));
+    assert.equal(result.findings.length, 1);
+  });
+
+  it('finds a merge pipeline and a merge train pipeline on a merge commit', async () => {
+    const MERGE = 'd'.repeat(40);
+    for (const suffix of ['merge', 'train']) {
+      const { result } = await scan(withRef(MERGE, `refs/merge-requests/5/${suffix}`));
+      assert.equal(result.findings.length, 1, suffix);
+      assert.equal(result.findings[0]?.values['pipeline_sha'], MERGE);
+    }
+  });
+
+  it('ignores a merge pipeline that belongs to another merge request', async () => {
+    const { result } = await scan(withRef('d'.repeat(40), 'refs/merge-requests/6/merge'));
+    assert.equal(result.findings.length, 0);
+  });
+
   it('ignores a merge request whose head pipeline is missing', async () => {
     const { result } = await scan(
       oneFailure({ mrs: [{ iid: 5, sha: SHA_A, title: 'Add audit log', headPipeline: null }] }),
@@ -354,6 +384,7 @@ describe('describeFailedJobs and helpers', () => {
     const detail = (head: { sha: string; status: string; ref: string } | null) =>
       ({
         sha: 'x',
+        iid: 5,
         head_pipeline: head === null ? null : { id: 1, web_url: 'u', created_at: 'c', ...head },
       }) as never;
     assert.equal(failedHeadPipeline(detail(null)), null);
@@ -361,6 +392,13 @@ describe('describeFailedJobs and helpers', () => {
     assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'b' })), null);
     assert.equal(failedHeadPipeline(detail({ sha: 'x', status: 'failed', ref: 'b' }))?.id, 1);
     assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'refs/merge-requests/5/merge' }))?.id, 1);
+    assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'refs/merge-requests/5/train' }))?.id, 1);
+    assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'refs/merge-requests/5/head' })), null);
+    assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'refs/merge-requests/6/merge' })), null);
+    assert.equal(
+      failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'refs/merge-requests/5/merge/x' })),
+      null,
+    );
   });
 
   it('keeps only the newest failed instance without allow_failure', () => {
