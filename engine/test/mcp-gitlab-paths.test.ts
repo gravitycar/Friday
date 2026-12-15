@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { checkGitLabReadPath } from '../src/api/mcp-paths.js';
+import { FakeGitLab } from './support/fake-gitlab.js';
 import { refusal } from './support/api.js';
 import { testMcp } from './support/mcp.js';
 import { restoreRoot } from './support/temp-root.js';
@@ -118,6 +119,116 @@ describe('gitlab_read path check', () => {
       const ok = await rig.engine(token).call('mcp.gitlabRead', { path: `${P}/merge_requests/4657` });
       assert.equal(ok.truncated, false);
       assert.equal(rig.fakeGitLab.calls.length, 1);
+    } finally {
+      await rig.close();
+    }
+  });
+});
+
+describe('gitlab_read token fields', () => {
+  const project = {
+    id: 1,
+    name: 'ion',
+    runners_token: 'x',
+    nested: { deep: { build_token: 'y', keep: 1 } },
+    list: [{ a: 1, ci_job_token: 'z' }, { b: [{ trigger_token: 't', ok: true }] }],
+  };
+
+  async function readData(body: unknown): Promise<unknown> {
+    const rig = await testMcp({ gitlabRoutes: [[`GET ^${P}$`, () => body]] });
+    try {
+      const { token } = rig.boundRun();
+      return (await rig.engine(token).call('mcp.gitlabRead', { path: P })).data;
+    } finally {
+      await rig.close();
+    }
+  }
+
+  it('removes runners_token and other _token keys at any depth', async () => {
+    assert.deepEqual(await readData(project), {
+      id: 1,
+      name: 'ion',
+      nested: { deep: { keep: 1 } },
+      list: [{ a: 1 }, { b: [{ ok: true }] }],
+    });
+  });
+
+  it('removes _token keys from each object of an array answer', async () => {
+    assert.deepEqual(
+      await readData([
+        { id: 1, runners_token: 'a' },
+        { id: 2, token_name: 'kept' },
+      ]),
+      [{ id: 1 }, { id: 2, token_name: 'kept' }],
+    );
+  });
+
+  it('leaves an answer without token keys unchanged', async () => {
+    const plain = { id: 1, title: 'x', labels: ['a'], nested: { n: null, m: [1, 2] } };
+    assert.deepEqual(await readData(plain), plain);
+  });
+
+  it('matches the _token suffix in any letter case', async () => {
+    assert.deepEqual(
+      await readData({ id: 1, Private_Token: 'a', RUNNERS_TOKEN: 'b', Deep: [{ Job_TOKEN: 'c', ok: 1 }] }),
+      {
+        id: 1,
+        Deep: [{ ok: 1 }],
+      },
+    );
+  });
+
+  it('keeps keys that only contain token without the suffix', async () => {
+    const body = { token_name: 'ci', tokens: [1, 2], tokens_count: 3, token: 'bare', token_expires_at: null };
+    assert.deepEqual(await readData(body), {
+      token_name: 'ci',
+      tokens: [1, 2],
+      tokens_count: 3,
+      token: 'bare',
+      token_expires_at: null,
+    });
+  });
+
+  it('removes token fields from every page of an all-pages read', async () => {
+    const pages: Record<string, unknown[]> = {
+      '1': [{ id: 1, runners_token: 'a' }],
+      '2': [{ id: 2, nested: { access_token: 'b', n: 2 } }],
+      '3': [{ id: 3, Private_Token: 'c' }],
+    };
+    const rig = await testMcp({
+      gitlabRoutes: [
+        [
+          `GET ^${P}/merge_requests$`,
+          (req) => {
+            const page = req.query.find(([k]) => k === 'page')?.[1] ?? '1';
+            const next = String(Number(page) + 1);
+            return FakeGitLab.reply(200, pages[page], next in pages ? { 'x-next-page': next } : {});
+          },
+        ],
+      ],
+    });
+    try {
+      const { token } = rig.boundRun();
+      const res = await rig.engine(token).call('mcp.gitlabRead', { path: `${P}/merge_requests`, all_pages: true });
+      assert.deepEqual(res.data, [{ id: 1 }, { id: 2, nested: { n: 2 } }, { id: 3 }]);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  it('removes token fields before the size check', async () => {
+    const big = 'x'.repeat(1_200_000);
+    const body = { id: 1, runners_token: big, title: 'small' };
+    assert.deepEqual(await readData(body), { id: 1, title: 'small' });
+  });
+
+  it('leaves a text answer unchanged', async () => {
+    const trace = 'runners_token=abc\nprivate_token: def\n';
+    const rig = await testMcp({ gitlabRoutes: [['GET /jobs/88/trace$', () => trace]] });
+    try {
+      const { token } = rig.boundRun();
+      const res = await rig.engine(token).call('mcp.gitlabRead', { path: `${P}/jobs/88/trace`, as_text: true });
+      assert.equal(res.data, trace);
     } finally {
       await rig.close();
     }

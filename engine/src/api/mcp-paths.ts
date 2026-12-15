@@ -83,3 +83,14 @@ function safeDecode(segment: string): string {
     return segment;
   }
 }
+
+export function stripTokenFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripTokenFields);
+  if (typeof value !== 'object' || value === null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key.toLowerCase().endsWith('_token')) continue;
+    out[key] = stripTokenFields(item);
+  }
+  return out;
+}

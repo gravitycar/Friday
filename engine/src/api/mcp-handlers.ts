@@ -10,7 +10,7 @@ import { OPEN_STATUSES } from '../store/index.js';
 import type { Store, TaskRecord } from '../store/index.js';
 import type { McpGitLabAction, McpMethodName, McpSession, McpTaskStatusFilter, TaskStatus } from './contract.js';
 import { ApiRefusal } from './errors.js';
-import { checkGitLabReadPath } from './mcp-paths.js';
+import { checkGitLabReadPath, stripTokenFields } from './mcp-paths.js';
 import { toMcpTask, toMcpTaskDetail } from './mcp-views.js';
 import type { Handlers } from './server.js';
 import type { ViewDeps } from './views.js';
@@ -256,10 +256,11 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
         const cut = lastLines(text);
         return { data: cut.text, truncated: cut.truncated };
       }
-      const data: unknown =
+      const raw: unknown =
         params.all_pages === true
           ? await d.gitlab.getAll(params.path, query, { maxPages: params.max_pages ?? DEFAULT_MAX_PAGES })
           : await d.gitlab.get(params.path, query);
+      const data = stripTokenFields(raw);
       if (Buffer.byteLength(JSON.stringify(data) ?? 'null') > MAX_READ_BYTES) {
         throw new ApiRefusal(
           'invalid_value',
