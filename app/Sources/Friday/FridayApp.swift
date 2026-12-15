@@ -5,6 +5,9 @@ import SwiftUI
 struct FridayApp: App {
     @State private var feed: EngineFeed
     @State private var main: MainWindowModel
+    @State private var controls: EngineControlsModel
+    @NSApplicationDelegateAdaptor(FridayAppDelegate.self) private var appDelegate
+    private let attention: AttentionController
     private let refresh: RefreshLoop
 
     init() {
@@ -13,7 +16,12 @@ struct FridayApp: App {
         let refresh = RefreshLoop()
         refresh.add { await feed.refresh() }
         let main = MainWindowModel(client: client, refresh: refresh)
+        let controls = EngineControlsModel(client: client, refresh: refresh)
+        let attention = AttentionController(dock: AppKitDock(), store: UserDefaultsSeenItemStore())
+        attention.observe(main.needsMe)
         refresh.start()
+        _controls = State(initialValue: controls)
+        self.attention = attention
         _feed = State(initialValue: feed)
         _main = State(initialValue: main)
         self.refresh = refresh
@@ -21,7 +29,8 @@ struct FridayApp: App {
 
     var body: some Scene {
         Window("Friday", id: "main") {
-            MainWindowView(model: main)
+            MainWindowView(model: main, status: feed, controls: controls)
+                .environment(\.startEngine, StartEngineAction { controls.tap(.startEngine) })
         }
         .defaultSize(width: 960, height: 620)
         Settings {

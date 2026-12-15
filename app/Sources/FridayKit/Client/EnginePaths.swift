@@ -25,7 +25,20 @@ public enum EnginePaths {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> String {
-        let path: String
+        let path = try supportDirectory(environment: environment, home: home) + "/engine.sock"
+        let bytes = path.utf8.count
+        guard bytes <= maxSocketPathBytes else { throw EnginePathError.tooLong(path, bytes) }
+        return path
+    }
+
+    public static func installRecordPath(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws -> String {
+        try supportDirectory(environment: environment, home: home) + "/install.json"
+    }
+
+    private static func supportDirectory(environment: [String: String], home: URL) throws -> String {
         if let root = environment["FRIDAY_ROOT"], !root.isEmpty {
             guard root.hasPrefix("/") else { throw EnginePathError.relativeRoot(root) }
             let pocFolder = home.appendingPathComponent(".friday").standardizedFileURL.path
@@ -33,12 +46,8 @@ public enum EnginePaths {
             if normalized == pocFolder || normalized.hasPrefix(pocFolder + "/") {
                 throw EnginePathError.rootInsidePocFolder(root)
             }
-            path = normalized + "/app-support/engine.sock"
-        } else {
-            path = home.standardizedFileURL.path + "/Library/Application Support/Friday/engine.sock"
+            return normalized + "/app-support"
         }
-        let bytes = path.utf8.count
-        guard bytes <= maxSocketPathBytes else { throw EnginePathError.tooLong(path, bytes) }
-        return path
+        return home.standardizedFileURL.path + "/Library/Application Support/Friday"
     }
 }

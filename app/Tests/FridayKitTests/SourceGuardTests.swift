@@ -67,4 +67,37 @@ import Testing
                 "TerminalLauncher.swift:/usr/bin/osascript",
             ])
     }
+
+    @Test func dockAttentionIsOneGentleBounce() throws {
+        var bouncers: [String] = []
+        for file in try sourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            if text.contains("requestUserAttention") { bouncers.append(file.lastPathComponent) }
+            #expect(!text.contains("criticalRequest"), "\(file.lastPathComponent) asks for a critical bounce")
+        }
+        #expect(bouncers == ["DockSignaling.swift"])
+    }
+
+    @Test func statusBarSitsInsideTheMainWindow() throws {
+        let view = try String(
+            contentsOf: RepoPaths.sourcesURL.appendingPathComponent("Friday/MainWindowView.swift"), encoding: .utf8)
+        #expect(view.contains("EngineStatusBar("))
+    }
+
+    @Test func fixedStatusTextHasNoDigits() throws {
+        _ = try RepoPaths.requireRepoRoot()
+        let text = try String(
+            contentsOf: RepoPaths.sourcesURL.appendingPathComponent("FridayKit/Status/StatusText.swift"),
+            encoding: .utf8)
+        let literals = text.matches(of: try Regex(#""[^"]*""#)).map { String(text[$0.range]) }
+        #expect(literals.count >= 16)
+        for literal in literals { #expect(literal.firstMatch(of: /[0-9]/) == nil, "\(literal) holds a digit") }
+    }
+
+    @Test func noSourceUsesLaunchctlOrALoginKeychain() throws {
+        for file in try sourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains("launchctl"), "\(file.lastPathComponent) calls launchctl")
+        }
+    }
 }

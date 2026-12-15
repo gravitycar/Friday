@@ -51,4 +51,36 @@ import Testing
             Issue.record("wrong error \(error)")
         }
     }
+
+    @Test func installRecordPathSharesTheSocketFolder() throws {
+        #expect(
+            try EnginePaths.installRecordPath(environment: [:], home: home)
+                == "/Users/x/Library/Application Support/Friday/install.json")
+        #expect(
+            try EnginePaths.installRecordPath(environment: ["FRIDAY_ROOT": "/tmp/fr"], home: home)
+                == "/tmp/fr/app-support/install.json")
+        #expect(throws: EnginePathError.relativeRoot("rel")) {
+            try EnginePaths.installRecordPath(environment: ["FRIDAY_ROOT": "rel"], home: home)
+        }
+    }
+
+    @Test(arguments: [[String: String](), ["FRIDAY_ROOT": ""], ["FRIDAY_ROOT": "/tmp/fr"], ["FRIDAY_ROOT": "/tmp/fr/"]])
+    func installRecordAndSocketShareOneFolder(environment: [String: String]) throws {
+        let record = URL(fileURLWithPath: try EnginePaths.installRecordPath(environment: environment, home: home))
+        let socket = URL(fileURLWithPath: try EnginePaths.socketPath(environment: environment, home: home))
+        #expect(record.deletingLastPathComponent() == socket.deletingLastPathComponent())
+        #expect(record.lastPathComponent == "install.json")
+    }
+
+    @Test func installRecordRefusesARootInsideThePocFolder() {
+        #expect(throws: EnginePathError.rootInsidePocFolder("/Users/x/.friday/sub")) {
+            try EnginePaths.installRecordPath(environment: ["FRIDAY_ROOT": "/Users/x/.friday/sub"], home: home)
+        }
+    }
+
+    @Test func installRecordHasNoLengthLimit() throws {
+        let long = "/tmp/" + String(repeating: "a", count: 200)
+        let path = try EnginePaths.installRecordPath(environment: ["FRIDAY_ROOT": long], home: home)
+        #expect(path == long + "/app-support/install.json")
+    }
 }

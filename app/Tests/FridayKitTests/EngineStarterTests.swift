@@ -1,0 +1,283 @@
+import Foundation
+import Testing
+
+@testable import FridayKit
+
+private struct Call: Sendable, Equatable {
+    let executable: String
+    let arguments: [String]
+    let environment: [String: String]
+    let timeout: Duration
+}
+
+private final class Calls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Call] = []
+    var all: [Call] { lock.withLock { recorded } }
+    func add(_ call: Call) { lock.withLock { recorded.append(call) } }
+}
+
+@Suite struct EngineStarterTests {
+    private let stubScript = "#!/bin/sh\nexit 0\n"
+
+    private func record(_ folder: TempFolder, command: String, version: Int = 1, extra: String = "") throws -> String {
+        let body = "{\"version\":\(version),\"command\":\"\(command)\"\(extra)}"
+        return try folder.write("install.json", body).path
+    }
+
+    private func starter(
+        path: String, home: URL, environment: [String: String] = [:], calls: Calls = Calls(),
+        status: Int32 = 0, stderr: String = ""
+    ) -> EngineStarter {
+        EngineStarter(
+            recordPath: path, environment: environment, home: home,
+            runner: { executable, arguments, env, timeout in
+                calls.add(Call(executable: executable.path, arguments: arguments, environment: env, timeout: timeout))
+                return (status, stderr)
+            })
+    }
+
+    private func failure(_ starter: EngineStarter) async -> String? {
+        do {
+            try await starter.start()
+            return nil
+        } catch let error as EngineStartError {
+            return error.message
+        } catch {
+            return "unexpected \(error)"
+        }
+    }
+
+    @Test func runsTheRecordedCommandWithStartAndTheFortyFiveSecondLimit() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path, extra: ",\"poc_bin\":\"/x\",\"other\":[1]")
+        let calls = Calls()
+        try await starter(path: path, home: folder.url, calls: calls).start()
+        #expect(calls.all.count == 1)
+        #expect(calls.all[0].executable == command.path)
+        #expect(calls.all[0].arguments == ["start"])
+        #expect(calls.all[0].timeout == .seconds(45))
+        #expect(EngineStarter.timeout == .seconds(45))
+    }
+
+    @Test func theChildGetsOnlyHomePathAndTheRootOverride() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let calls = Calls()
+        let environment = ["FRIDAY_PROCESS": "poc", "FRIDAY_ROOT": "/tmp/fr", "SECRET": "s", "PATH": "/evil"]
+        try await starter(path: path, home: folder.url, environment: environment, calls: calls).start()
+        #expect(
+            calls.all[0].environment == [
+                "HOME": folder.url.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "FRIDAY_ROOT": "/tmp/fr",
+            ])
+    }
+
+    @Test(arguments: [[String: String](), ["FRIDAY_ROOT": ""]])
+    func withoutARootOverrideOnlyHomeAndPathPass(environment: [String: String]) async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let calls = Calls()
+        try await starter(path: path, home: folder.url, environment: environment, calls: calls).start()
+        #expect(Set(calls.all[0].environment.keys) == ["HOME", "PATH"])
+    }
+
+    @Test func aMissingRecordSaysTheEngineIsNotInstalled() async throws {
+        let folder = try TempFolder()
+        let message = await failure(
+            starter(path: folder.url.appendingPathComponent("install.json").path, home: folder.url))
+        #expect(message == StatusText.notInstalled)
+    }
+
+    @Test(arguments: ["{", "", "[]", "{\"version\":1}", "{\"version\":\"1\",\"command\":\"/bin/sh\"}"])
+    func aMalformedRecordNamesThePathAndHowToFixIt(body: String) async throws {
+        let folder = try TempFolder()
+        let path = try folder.write("install.json", body).path
+        let calls = Calls()
+        let message = try #require(await failure(starter(path: path, home: folder.url, calls: calls)))
+        #expect(message.contains(path))
+        #expect(message.contains("Run friday install again"))
+        #expect(calls.all.isEmpty)
+    }
+
+    @Test func aWrongVersionNamesTheVersion() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path, version: 2)
+        let calls = Calls()
+        let message = try #require(await failure(starter(path: path, home: folder.url, calls: calls)))
+        #expect(message.contains("version 2"))
+        #expect(message.contains(path))
+        #expect(calls.all.isEmpty)
+    }
+
+    @Test func aRelativeCommandIsRefused() async throws {
+        let folder = try TempFolder()
+        let path = try record(folder, command: "friday")
+        let calls = Calls()
+        let message = try #require(await failure(starter(path: path, home: folder.url, calls: calls)))
+        #expect(message.contains("The engine command friday"))
+        #expect(message.contains("Run friday install again"))
+        #expect(calls.all.isEmpty)
+    }
+
+    @Test func aMissingCommandIsRefused() async throws {
+        let folder = try TempFolder()
+        let missing = folder.url.appendingPathComponent("nope").path
+        let path = try record(folder, command: missing)
+        let message = try #require(await failure(starter(path: path, home: folder.url)))
+        #expect(message.contains(missing))
+    }
+
+    @Test func aCommandThatIsNotExecutableIsRefused() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o644)
+        let path = try record(folder, command: command.path)
+        let calls = Calls()
+        let message = try #require(await failure(starter(path: path, home: folder.url, calls: calls)))
+        #expect(message.contains(command.path))
+        #expect(calls.all.isEmpty)
+    }
+
+    @Test func aNonZeroExitShowsTheTrimmedStderr() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let message = await failure(
+            starter(path: path, home: folder.url, status: 1, stderr: "Friday's engine is not installed. Run it.\n\n"))
+        #expect(message == "Friday's engine is not installed. Run it.")
+    }
+
+    @Test func aSilentFailureNamesTheExitStatus() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let message = await failure(starter(path: path, home: folder.url, status: 3, stderr: " \n"))
+        #expect(message == "The engine did not start (exit 3).")
+    }
+
+    @Test func aRunnerThatCannotLaunchIsReportedWithTheCommand() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        struct Boom: Error {}
+        let broken = EngineStarter(
+            recordPath: path, environment: [:], home: folder.url, runner: { _, _, _, _ in throw Boom() })
+        let message = try #require(await failure(broken))
+        #expect(message.hasPrefix("Friday could not run \(command.path)"))
+    }
+
+    @Test func aRunnerFailureThatIsAlreadyAnEngineStartErrorPassesThrough() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let broken = EngineStarter(
+            recordPath: path, environment: [:], home: folder.url,
+            runner: { _, _, _, _ in throw EngineStartError("slow") })
+        #expect(await failure(broken) == "slow")
+    }
+
+    @Test func theRealRunnerRunsOnlyTheStubWithAMinimalEnvironment() async throws {
+        let folder = try TempFolder()
+        let out = folder.url.appendingPathComponent("seen.txt").path
+        let script = """
+            #!/bin/sh
+            echo "args=$*" > "\(out)"
+            echo "HOME=$HOME" >> "\(out)"
+            echo "PATH=$PATH" >> "\(out)"
+            echo "ROOT=$FRIDAY_ROOT" >> "\(out)"
+            echo "SECRET=${SECRET-unset}" >> "\(out)"
+            echo "PROCESS=${FRIDAY_PROCESS-unset}" >> "\(out)"
+            echo "stdin=$(/bin/cat | /usr/bin/wc -c | /usr/bin/tr -d ' ')" >> "\(out)"
+            exit 0
+            """
+        let command = try folder.write("friday", script, mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let real = EngineStarter(
+            recordPath: path,
+            environment: ["FRIDAY_ROOT": "/tmp/fr", "SECRET": "s", "FRIDAY_PROCESS": "poc"], home: folder.url)
+        try await real.start()
+        let seen = try String(contentsOfFile: out, encoding: .utf8)
+        #expect(seen.contains("args=start\n"))
+        #expect(seen.contains("HOME=\(folder.url.path)\n"))
+        #expect(seen.contains("PATH=/usr/bin:/bin:/usr/sbin:/sbin\n"))
+        #expect(seen.contains("ROOT=/tmp/fr\n"))
+        #expect(seen.contains("SECRET=unset\n"))
+        #expect(seen.contains("PROCESS=unset\n"))
+        #expect(seen.contains("stdin=0\n"))
+    }
+
+    @Test func theRealRunnerShowsStderrOfAFailingStub() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", "#!/bin/sh\necho 'it broke' >&2\nexit 4\n", mode: 0o755)
+        let path = try record(folder, command: command.path)
+        let real = EngineStarter(recordPath: path, environment: [:], home: folder.url)
+        #expect(await failure(real) == "it broke")
+    }
+
+    @Test func theRealRunnerReportsALaunchFailure() async throws {
+        let folder = try TempFolder()
+        let notProgram = try folder.write("friday", "plain text, no shebang\n", mode: 0o755)
+        let outcome = await Task { () -> String? in
+            do {
+                _ = try await EngineStarter.runProcess(notProgram, ["start"], [:], .seconds(5))
+                return nil
+            } catch let error as EngineStartError {
+                return error.message
+            } catch {
+                return "unexpected \(error)"
+            }
+        }.value
+        let message = try #require(outcome)
+        #expect(message.hasPrefix("Friday could not run \(notProgram.path)"))
+    }
+
+    @Test func aChildThatOutlivesTheLimitIsTerminatedWithTheTimeoutMessage() async throws {
+        let folder = try TempFolder()
+        let pidFile = folder.url.appendingPathComponent("pid").path
+        let script = "#!/bin/sh\necho $$ > \"\(pidFile)\"\nexec /bin/sleep 30\n"
+        let command = try folder.write("friday", script, mode: 0o755)
+        let started = ContinuousClock.now
+        var message: String?
+        do {
+            _ = try await EngineStarter.runProcess(command, ["start"], [:], .seconds(1))
+        } catch let error as EngineStartError {
+            message = error.message
+        }
+        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(message == "The engine did not start within 1 s. See ~/Library/Logs/Friday/engine.stderr.log.")
+        let pid = try #require(
+            Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        var gone = false
+        for _ in 0..<100 {
+            if kill(pid, 0) != 0 {
+                gone = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(gone)
+    }
+
+    @Test func theTimeoutMessageRoundsUpToWholeSeconds() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", "#!/bin/sh\nexec /bin/sleep 30\n", mode: 0o755)
+        var message: String?
+        do {
+            _ = try await EngineStarter.runProcess(command, [], [:], .milliseconds(1100))
+        } catch let error as EngineStartError {
+            message = error.message
+        }
+        #expect(message?.contains("within 2 s") == true)
+    }
+
+    @Test func aFastExitBeforeTheLimitIsNotATimeout() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write("friday", "#!/bin/sh\nexit 0\n", mode: 0o755)
+        let result = try await EngineStarter.runProcess(command, [], [:], .seconds(30))
+        #expect(result.status == 0)
+        #expect(result.stderr.isEmpty)
+    }
+}

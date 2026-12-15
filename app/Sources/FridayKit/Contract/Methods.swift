@@ -24,13 +24,14 @@ public struct AnyEngineMethod: Sendable {
 public enum Api {
     public static let readTimeout: Duration = .seconds(3)
     public static let writeTimeout: Duration = .seconds(10)
+    public static let stopTimeout: Duration = .seconds(25)
 
     public static let engineStatus = EngineMethod<EmptyParams, EngineStatus>(
         name: "engine.status", timeout: readTimeout)
     public static let enginePause = EngineMethod<EmptyParams, EngineStatus>(name: "engine.pause", timeout: writeTimeout)
     public static let engineResume = EngineMethod<EmptyParams, EngineStatus>(
         name: "engine.resume", timeout: writeTimeout)
-    public static let engineStop = EngineMethod<EmptyParams, EngineStatus>(name: "engine.stop", timeout: writeTimeout)
+    public static let engineStop = EngineMethod<EmptyParams, EngineStatus>(name: "engine.stop", timeout: stopTimeout)
     public static let tasksNeedsMe = EngineMethod<EmptyParams, TaskList>(name: "tasks.needsMe", timeout: readTimeout)
     public static let tasksHandled = EngineMethod<HandledQuery, HandledList>(
         name: "tasks.handled", timeout: readTimeout)
