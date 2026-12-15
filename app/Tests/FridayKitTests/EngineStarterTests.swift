@@ -18,7 +18,8 @@ private final class Calls: @unchecked Sendable {
 }
 
 @Suite struct EngineStarterTests {
-    private let stubScript = "#!/bin/sh\nexit 0\n"
+    private let commandName = ".local/bin/friday"
+    private let stubScript = "#!/bin/sh\n\(EngineStarter.launcherMarker)\nexit 0\n"
 
     private func record(_ folder: TempFolder, command: String, version: Int = 1, extra: String = "") throws -> String {
         let body = "{\"version\":\(version),\"command\":\"\(command)\"\(extra)}"
@@ -50,7 +51,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func runsTheRecordedCommandWithStartAndTheFortyFiveSecondLimit() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path, extra: ",\"poc_bin\":\"/x\",\"other\":[1]")
         let calls = Calls()
         try await starter(path: path, home: folder.url, calls: calls).start()
@@ -63,7 +64,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func theChildGetsOnlyHomePathAndTheRootOverride() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path)
         let calls = Calls()
         let environment = ["FRIDAY_PROCESS": "poc", "FRIDAY_ROOT": "/tmp/fr", "SECRET": "s", "PATH": "/evil"]
@@ -77,7 +78,7 @@ private final class Calls: @unchecked Sendable {
     @Test(arguments: [[String: String](), ["FRIDAY_ROOT": ""]])
     func withoutARootOverrideOnlyHomeAndPathPass(environment: [String: String]) async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path)
         let calls = Calls()
         try await starter(path: path, home: folder.url, environment: environment, calls: calls).start()
@@ -104,7 +105,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func aWrongVersionNamesTheVersion() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path, version: 2)
         let calls = Calls()
         let message = try #require(await failure(starter(path: path, home: folder.url, calls: calls)))
@@ -125,7 +126,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func aMissingCommandIsRefused() async throws {
         let folder = try TempFolder()
-        let missing = folder.url.appendingPathComponent("nope").path
+        let missing = folder.url.appendingPathComponent(".local/bin/friday").path
         let path = try record(folder, command: missing)
         let message = try #require(await failure(starter(path: path, home: folder.url)))
         #expect(message.contains(missing))
@@ -141,9 +142,57 @@ private final class Calls: @unchecked Sendable {
         #expect(calls.all.isEmpty)
     }
 
+    private func refusal(_ folder: TempFolder, command: String) async throws {
+        let path = try record(folder, command: command)
+        let calls = Calls()
+        let message = try #require(await failure(starter(path: path, home: folder.url, calls: calls)))
+        #expect(message.contains("Run friday install again"))
+        #expect(calls.all.isEmpty)
+    }
+
+    @Test func aCommandOutsideTheInstallerPathIsRefused() async throws {
+        let folder = try TempFolder()
+        let other = try folder.write("elsewhere/friday", stubScript, mode: 0o755)
+        try await refusal(folder, command: other.path)
+    }
+
+    @Test func aSymlinkedCommandIsRefused() async throws {
+        let folder = try TempFolder()
+        let real = try folder.write("real-friday", stubScript, mode: 0o755)
+        let link = folder.url.appendingPathComponent(commandName)
+        try FileManager.default.createDirectory(
+            at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        try await refusal(folder, command: link.path)
+    }
+
+    @Test(arguments: [0o775, 0o757])
+    func aGroupOrWorldWritableCommandIsRefused(mode: Int) async throws {
+        let folder = try TempFolder()
+        let command = try folder.write(commandName, stubScript, mode: mode)
+        try await refusal(folder, command: command.path)
+    }
+
+    @Test(arguments: ["#!/bin/sh\nexit 0\n", "#!/bin/sh\n# something else\nexit 0\n", "#!/bin/sh\n"])
+    func aCommandWithoutTheLauncherMarkerOnLineTwoIsRefused(body: String) async throws {
+        let folder = try TempFolder()
+        let command = try folder.write(commandName, body, mode: 0o755)
+        try await refusal(folder, command: command.path)
+    }
+
+    @Test func theMarkerEqualsTheLineTheEngineLauncherWrites() throws {
+        let root = try RepoPaths.requireRepoRoot()
+        let source = try String(
+            contentsOf: root.appendingPathComponent("engine/src/service/launcher.ts"), encoding: .utf8)
+        let line = try #require(
+            source.split(separator: "\n").first { $0.hasPrefix("export const LAUNCHER_MARKER = '") })
+        let literal = line.dropFirst("export const LAUNCHER_MARKER = '".count).dropLast(2)
+        #expect(String(literal) == EngineStarter.launcherMarker)
+    }
+
     @Test func aNonZeroExitShowsTheTrimmedStderr() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path)
         let message = await failure(
             starter(path: path, home: folder.url, status: 1, stderr: "Friday's engine is not installed. Run it.\n\n"))
@@ -152,7 +201,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func aSilentFailureNamesTheExitStatus() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path)
         let message = await failure(starter(path: path, home: folder.url, status: 3, stderr: " \n"))
         #expect(message == "The engine did not start (exit 3).")
@@ -160,7 +209,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func aRunnerThatCannotLaunchIsReportedWithTheCommand() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path)
         struct Boom: Error {}
         let broken = EngineStarter(
@@ -171,7 +220,7 @@ private final class Calls: @unchecked Sendable {
 
     @Test func aRunnerFailureThatIsAlreadyAnEngineStartErrorPassesThrough() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", stubScript, mode: 0o755)
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
         let path = try record(folder, command: command.path)
         let broken = EngineStarter(
             recordPath: path, environment: [:], home: folder.url,
@@ -184,6 +233,7 @@ private final class Calls: @unchecked Sendable {
         let out = folder.url.appendingPathComponent("seen.txt").path
         let script = """
             #!/bin/sh
+            \(EngineStarter.launcherMarker)
             echo "args=$*" > "\(out)"
             echo "HOME=$HOME" >> "\(out)"
             echo "PATH=$PATH" >> "\(out)"
@@ -193,7 +243,7 @@ private final class Calls: @unchecked Sendable {
             echo "stdin=$(/bin/cat | /usr/bin/wc -c | /usr/bin/tr -d ' ')" >> "\(out)"
             exit 0
             """
-        let command = try folder.write("friday", script, mode: 0o755)
+        let command = try folder.write(commandName, script, mode: 0o755)
         let path = try record(folder, command: command.path)
         let real = EngineStarter(
             recordPath: path,
@@ -211,7 +261,8 @@ private final class Calls: @unchecked Sendable {
 
     @Test func theRealRunnerShowsStderrOfAFailingStub() async throws {
         let folder = try TempFolder()
-        let command = try folder.write("friday", "#!/bin/sh\necho 'it broke' >&2\nexit 4\n", mode: 0o755)
+        let command = try folder.write(
+            commandName, "#!/bin/sh\n\(EngineStarter.launcherMarker)\necho 'it broke' >&2\nexit 4\n", mode: 0o755)
         let path = try record(folder, command: command.path)
         let real = EngineStarter(recordPath: path, environment: [:], home: folder.url)
         #expect(await failure(real) == "it broke")
@@ -271,6 +322,21 @@ private final class Calls: @unchecked Sendable {
             message = error.message
         }
         #expect(message?.contains("within 2 s") == true)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aChildThatIgnoresTerminateIsKilled() async throws {
+        let folder = try TempFolder()
+        let script = "#!/bin/sh\ntrap '' TERM\nwhile :; do /bin/sleep 1; done\n"
+        let command = try folder.write("stubborn", script, mode: 0o755)
+        let started = ContinuousClock.now
+        var message: String?
+        do {
+            _ = try await EngineStarter.runProcess(command, [], [:], .milliseconds(500))
+        } catch let error as EngineStartError {
+            message = error.message
+        }
+        #expect(message?.contains("did not start within") == true)
+        #expect(ContinuousClock.now - started < .seconds(15))
     }
 
     @Test func aFastExitBeforeTheLimitIsNotATimeout() async throws {

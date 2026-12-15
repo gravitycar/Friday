@@ -98,6 +98,9 @@ import Testing
         for file in try sourceFiles() {
             let text = try String(contentsOf: file, encoding: .utf8)
             #expect(!text.contains("launchctl"), "\(file.lastPathComponent) calls launchctl")
+            for word in ["SecItem", "SecKeychain"] {
+                #expect(!text.contains(word), "\(file.lastPathComponent) uses the Keychain via \(word)")
+            }
         }
     }
 }

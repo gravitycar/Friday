@@ -76,11 +76,28 @@ public struct EngineStarter: EngineStarting {
             throw EngineStartError(
                 "\(path) has version \(record.version); this app reads version 1. Run friday install again.")
         }
-        guard record.command.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: record.command) else {
-            throw EngineStartError(
-                "The engine command \(record.command) named in \(path) is missing. Run friday install again.")
-        }
+        try checkCommand(record.command, recordPath: path)
         return record
+    }
+
+    public static let launcherMarker = "# Written by friday install. Do not edit; run friday install again."
+
+    private func checkCommand(_ command: String, recordPath: String) throws {
+        let expected = home.appendingPathComponent(".local/bin/friday").path
+        let refusal = EngineStartError(
+            "The engine command \(command) named in \(recordPath) is missing or is not the one friday install writes. Run friday install again."
+        )
+        guard command == expected else { throw refusal }
+        var info = stat()
+        guard lstat(command, &info) == 0,
+            (info.st_mode & S_IFMT) == S_IFREG,
+            info.st_uid == getuid(),
+            (info.st_mode & 0o022) == 0,
+            FileManager.default.isExecutableFile(atPath: command),
+            let data = FileManager.default.contents(atPath: command),
+            String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).dropFirst()
+                .first.map(String.init) == Self.launcherMarker
+        else { throw refusal }
     }
 
     public func childEnvironment() -> [String: String] {
@@ -112,7 +129,10 @@ public struct EngineStarter: EngineStarting {
         }
     }
 
+    static let killGrace: Duration = .seconds(3)
+
     public static let runProcess: Runner = { executable, arguments, environment, timeout in
+        let killGrace = EngineStarter.killGrace
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -138,6 +158,8 @@ public struct EngineStarter: EngineStarting {
             try await Task.sleep(for: timeout)
             timedOut.set()
             process.terminate()
+            try await Task.sleep(for: killGrace)
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
         for await _ in exited.stream { break }
         watchdog.cancel()
