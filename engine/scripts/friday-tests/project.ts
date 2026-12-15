@@ -1,5 +1,5 @@
 import type { FixtureApi } from './api.js';
-import { FIXTURE_PROJECT, projectPath } from './config.js';
+import { FIXTURE_PROJECT, assertFixtureRemote, projectPath } from './config.js';
 import type { SnapshotSource } from './snapshot.js';
 import { repoFor, type EngineSettingsFile } from '../../src/settings/engine-settings.js';
 
@@ -13,6 +13,8 @@ export interface GitLabProject {
   visibility: string;
   default_branch: string | null;
   merge_method: string;
+  ssh_url_to_repo?: string;
+  http_url_to_repo?: string;
 }
 export interface GitLabMember {
   id: number;
@@ -51,6 +53,12 @@ export function projectProblems(p: GitLabProject, members: readonly GitLabMember
   return problems;
 }
 
+export function remoteProblems(remote: string, p: GitLabProject): string[] {
+  if (remote.startsWith('file:///')) return [];
+  if (remote === p.ssh_url_to_repo || remote === p.http_url_to_repo) return [];
+  return [`Git remote ${remote} is not the fixture project's repository (${p.ssh_url_to_repo ?? 'unknown'}).`];
+}
+
 export function assertFixtureProject(p: GitLabProject, members: readonly GitLabMember[], me: Me): void {
   const problems = projectProblems(p, members, me);
   if (problems.length > 0) throw new PreflightError(problems);
@@ -62,6 +70,7 @@ export async function preflight(d: {
   api: FixtureApi;
   settings: () => Promise<EngineSettingsFile>;
   snapshot: SnapshotSource;
+  remote?: string;
 }): Promise<PreflightResult> {
   const problems: string[] = [];
   let me: Me | undefined;
@@ -78,6 +87,14 @@ export async function preflight(d: {
     if (me) {
       const members = await d.api.getAll<GitLabMember>(`${projectPath()}/members/all`);
       problems.push(...projectProblems(project, members, me));
+    }
+    if (d.remote !== undefined) {
+      try {
+        assertFixtureRemote(d.remote);
+        problems.push(...remoteProblems(d.remote, project));
+      } catch (e) {
+        problems.push(message(e));
+      }
     }
   } catch (e) {
     problems.push(`Cannot read the fixture project: ${message(e)}`);

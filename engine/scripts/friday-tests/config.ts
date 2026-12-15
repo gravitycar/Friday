@@ -8,9 +8,20 @@ export const BRANCH_PREFIX = 'fx/';
 export const DEFAULT_REMOTE = 'git@gitlab.com:mike.andersen/friday-tests.git';
 export const MAIN_BRANCH = 'main';
 
+export class RemoteRefusedError extends Error {}
+
+export function assertFixtureRemote(remote: string): string {
+  if (remote !== DEFAULT_REMOTE && !remote.startsWith('file:///')) {
+    throw new RemoteRefusedError(
+      `Refusing git remote "${remote}": only ${DEFAULT_REMOTE} or a file:// URL may be used`,
+    );
+  }
+  return remote;
+}
+
 export function fixtureRemote(env: NodeJS.ProcessEnv = process.env): string {
   const override = env['FRIDAY_TESTS_REMOTE'];
-  return override !== undefined && override !== '' ? override : DEFAULT_REMOTE;
+  return assertFixtureRemote(override !== undefined && override !== '' ? override : DEFAULT_REMOTE);
 }
 
 export const projectPath = (): string => `projects/${encodeURIComponent(FIXTURE_PROJECT)}`;

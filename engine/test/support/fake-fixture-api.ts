@@ -73,6 +73,8 @@ export function fakeFixtureApi(opts: FakeOptions = {}): FakeFixtureApi {
     visibility: 'private',
     default_branch: 'main',
     merge_method: 'rebase_merge',
+    ssh_url_to_repo: 'git@gitlab.com:mike.andersen/friday-tests.git',
+    http_url_to_repo: 'https://gitlab.com/mike.andersen/friday-tests.git',
     ...opts.project,
   };
   const members = opts.members ?? [{ id: me.id, username: me.username, access_level: 50 }];

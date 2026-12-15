@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { runCommandOk } from '../../src/exec.js';
-import { BRANCH_PREFIX, MAIN_BRANCH } from './config.js';
+import { BRANCH_PREFIX, MAIN_BRANCH, assertFixtureRemote } from './config.js';
 
 type Run = typeof runCommandOk;
 
@@ -14,6 +14,7 @@ export class WorkClone {
   ) {}
 
   static async open(remote: string, run: Run = runCommandOk, env: NodeJS.ProcessEnv = process.env): Promise<WorkClone> {
+    assertFixtureRemote(remote);
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'friday-fixtures-'));
     try {
       await run('git', ['clone', '--quiet', remote, dir], { env, timeoutMs: 120_000 });

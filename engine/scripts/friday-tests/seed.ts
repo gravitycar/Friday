@@ -94,7 +94,12 @@ export async function seed(
   d: SeedDeps,
   opts: { keepOld?: boolean } = {},
 ): Promise<SeededMr[]> {
-  const { me, mergeMethod } = await preflight({ api: d.api, settings: d.settings, snapshot: d.snapshot });
+  const { me, mergeMethod } = await preflight({
+    api: d.api,
+    settings: d.settings,
+    snapshot: d.snapshot,
+    remote: d.remote,
+  });
   if (mergeMethod !== SEMI_LINEAR_MERGE_METHOD) {
     throw new PreflightError([
       `The project merge method is ${mergeMethod}, expected ${SEMI_LINEAR_MERGE_METHOD}; run \`npm run fixtures -- bootstrap\` first.`,

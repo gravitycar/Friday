@@ -47,9 +47,10 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'bootstrap': {
         const api = glabApi();
         const snapshot = repoSnapshot();
-        await preflight({ api, settings: () => loadEngineSettings(), snapshot });
+        const remote = fixtureRemote();
+        await preflight({ api, settings: () => loadEngineSettings(), snapshot, remote });
         await setMergeMethod(api);
-        const clone = await WorkClone.open(fixtureRemote());
+        const clone = await WorkClone.open(remote);
         try {
           const sha = await syncMain(clone, snapshot);
           out(sha ? `Pushed main at ${sha}` : 'main already matches test-project/');
