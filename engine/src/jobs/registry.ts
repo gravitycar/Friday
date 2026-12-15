@@ -95,7 +95,11 @@ export const JOB_REGISTRY: Readonly<Record<JobKey, JobDefinition>> = {
     outwardActions: ['retry_job'],
     placeholders: [
       { name: 'mr_url', description: 'Web URL of the merge request' },
-      { name: 'head_sha', description: 'Head commit the failed pipeline ran on' },
+      { name: 'head_sha', description: "The merge request's head commit" },
+      {
+        name: 'pipeline_sha',
+        description: 'Commit the failed pipeline ran on; a merge commit for a merged-results pipeline',
+      },
       { name: 'pipeline_url', description: 'Web URL of the failed pipeline' },
       { name: 'repo_name', description: 'Last part of the project path, which names the playbook' },
       {

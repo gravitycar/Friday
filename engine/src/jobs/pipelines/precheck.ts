@@ -1,6 +1,6 @@
 import { formatMrRef, parseMrRef } from '../../actions/refs.js';
-import { newestByName, mrPipelines, openMrsByAuthor, pipelineJobs, projectPath } from '../../gitlab/queries.js';
-import type { Job, MR, Pipeline } from '../../gitlab/types.js';
+import { mrDetail, newestByName, openMrsByAuthor, pipelineJobs, projectPath } from '../../gitlab/queries.js';
+import type { Job, MR, MRDetail, Pipeline } from '../../gitlab/types.js';
 import { promptValues } from '../../runs/prompt.js';
 import type { Finding, Precheck } from '../../scheduler/types.js';
 import type { TaskRecord } from '../../store/index.js';
@@ -12,12 +12,13 @@ export interface FailedJobLine {
 
 export const FAILED_JOBS_MAX_CHARS = 8000;
 
-export function headPipeline(pipelines: readonly Pipeline[], sha: string): Pipeline | null {
-  let best: Pipeline | null = null;
-  for (const p of pipelines) {
-    if (p.sha === sha && (best === null || p.id > best.id)) best = p;
-  }
-  return best;
+export const MERGE_REQUEST_REF_PREFIX = 'refs/merge-requests/';
+
+export function failedHeadPipeline(detail: MRDetail): Pipeline | null {
+  const pipeline = detail.head_pipeline;
+  if (pipeline === null || pipeline.status !== 'failed') return null;
+  if (pipeline.sha !== detail.sha && !pipeline.ref.startsWith(MERGE_REQUEST_REF_PREFIX)) return null;
+  return pipeline;
 }
 
 export function failedJobs(jobs: readonly Job[]): Job[] {
@@ -35,9 +36,9 @@ function jobBlock(project: string, line: FailedJobLine): string {
   ].join('\n');
 }
 
-export function describeFailedJobs(project: string, lines: readonly FailedJobLine[]): string {
+export function describeFailedJobs(project: string, lines: readonly FailedJobLine[], pipelineId: number): string {
   if (lines.length === 0) {
-    return '- GitLab names no failed job in this pipeline. It may have failed in a downstream pipeline or before any job started.';
+    return `- GitLab names no failed job in this pipeline. It may have failed in a downstream pipeline or before any job started. Read projects/${projectPath(project)}/pipelines/${pipelineId}/bridges with gitlab_read.`;
   }
   const blocks = lines.map((l) => jobBlock(project, l));
   const more = (n: number): string => `- … and ${n} more failed jobs; read the pipeline's jobs with gitlab_read`;
@@ -83,13 +84,13 @@ export const pipelinesPrecheck: Precheck = async (ctx) => {
     const project = repo.project;
     scanned.add(project);
     const mrs = await openMrsByAuthor(ctx.gitlab, project, ctx.me.id);
-    for (const mr of mrs) {
+    for (const listed of mrs) {
       ctx.signal.throwIfAborted();
-      const ref = formatMrRef({ project, iid: mr.iid });
+      const ref = formatMrRef({ project, iid: listed.iid });
+      const mr = await mrDetail(ctx.gitlab, project, listed.iid);
       openMrs.set(ref, mr);
-      const pipelines = await mrPipelines(ctx.gitlab, project, mr.iid);
-      const head = headPipeline(pipelines, mr.sha);
-      if (head === null || head.status !== 'failed') continue;
+      const head = failedHeadPipeline(mr);
+      if (head === null) continue;
       const failed = failedJobs(await pipelineJobs(ctx.gitlab, project, head.id));
       const lines: FailedJobLine[] = failed.map((job) => ({
         job,
@@ -112,15 +113,16 @@ export const pipelinesPrecheck: Precheck = async (ctx) => {
         ref,
         subject: failed.length > 0 ? `failed ${names}` : 'pipeline failed with no failed job listed',
         description: `Pipeline ${head.id} failed on the head commit of "${mr.title}".`,
-        facts: `Pipeline ${head.id} on ${head.sha.slice(0, 8)} failed: ${reasons}. ${head.web_url}`,
+        facts: `Pipeline ${head.id} for the head commit ${mr.sha.slice(0, 8)} failed: ${reasons}. ${head.web_url}`,
         values: {
           mr_url: mr.web_url,
-          head_sha: head.sha,
+          head_sha: mr.sha,
+          pipeline_sha: head.sha,
           pipeline_url: head.web_url,
           repo_name: project.split('/').pop() ?? project,
-          failed_jobs: describeFailedJobs(project, lines),
+          failed_jobs: describeFailedJobs(project, lines, head.id),
         },
-        seen: { key: ref, value: `${head.sha}:${head.id}:${ids || 'none'}` },
+        seen: { key: ref, value: `${mr.sha}:${head.id}:${ids || 'none'}` },
       });
     }
   }

@@ -21,7 +21,15 @@ function withLimit(limit: number): JobFile {
   return { ...job, settings: { ...job.settings, options: { ...job.settings.options, retry_limit: limit } } };
 }
 
-function rig(opts: { job?: () => JobFile | null; modes?: 'live' | 'dry-run' } = {}) {
+function rig(
+  opts: {
+    job?: () => JobFile | null;
+    modes?: 'live' | 'dry-run';
+    headA?: string | null;
+    headB?: string;
+    promptA?: string;
+  } = {},
+) {
   const g = pipelineRoutes({
     mrs: [
       { iid: 5, sha: SHA_A },
@@ -45,8 +53,17 @@ function rig(opts: { job?: () => JobFile | null; modes?: 'live' | 'dry-run' } = 
     checks: { pipelines: { retry_job: pipelinesRetryCheck(live) } },
     modes: { pipelines: opts.modes ?? 'live' },
   });
-  const t = h.task('pipelines', REF);
-  const t2 = h.task('pipelines', 'metarouter/ion!6');
+  const headPrompt = (sha: string) => JSON.stringify({ head_sha: sha, pipeline_sha: sha });
+  const t = h.task(
+    'pipelines',
+    REF,
+    opts.promptA !== undefined
+      ? { prompt: opts.promptA }
+      : opts.headA === null
+        ? {}
+        : { prompt: headPrompt(opts.headA ?? SHA_A) },
+  );
+  const t2 = h.task('pipelines', 'metarouter/ion!6', { prompt: headPrompt(opts.headB ?? SHA_B) });
   const request = (job: number, task = t, ref = REF) =>
     h.gate.request({ task: task.handle, runId: task.runId, origin: 'agent' }, { action: 'retry_job', ref, job });
   return { state: g.state, fake: h.fake, h, t, t2, request };
@@ -157,13 +174,53 @@ describe('retry limit gate check', () => {
   });
 
   it('counts across tasks for a commit shared by two merge requests', async () => {
-    const r = rig({ job: () => withLimit(1) });
+    const r = rig({ job: () => withLimit(1), headB: SHA_A });
     assert.equal((await r.request(88)).result, 'done');
     r.state.pipelines['metarouter/ion!6'] = [{ id: 500, sha: SHA_A, status: 'failed' }];
     r.state.mrs[1]!.sha = SHA_A;
     r.state.jobs[500]!.push({ id: 92, name: 'unit', status: 'failed' });
     const out = await r.request(92, r.t2, 'metarouter/ion!6');
     assert.equal(out.result, 'refused');
+  });
+
+  it('refuses a job from an older pipeline than the task head commit', async () => {
+    const r = rig();
+    r.state.pipelines[REF] = [
+      { id: 400, sha: SHA_B, status: 'failed' },
+      { id: 500, sha: SHA_A, status: 'failed' },
+    ];
+    r.state.jobs[400] = [{ id: 77, name: 'deploy-review-env', status: 'failed' }];
+    const out = await r.request(77);
+    assert.equal(out.result, 'refused');
+    assert.equal(
+      out.reason,
+      `deploy-review-env is on commit ${SHA_B.slice(0, 8)}, not this task's pipeline commit ${SHA_A.slice(0, 8)}`,
+    );
+    assert.equal(r.fake.writes().length, 0);
+  });
+
+  it('retries a job on the merge commit of a merged-results task and refuses one on the head commit', async () => {
+    const MERGE = 'd'.repeat(40);
+    const r = rig({ promptA: JSON.stringify({ head_sha: SHA_A, pipeline_sha: MERGE }) });
+    r.state.pipelines[REF] = [
+      { id: 500, sha: SHA_A, status: 'failed' },
+      { id: 501, sha: MERGE, status: 'failed', ref: 'refs/merge-requests/5/merge' },
+    ];
+    r.state.jobs[501] = [{ id: 95, name: 'unit', status: 'failed' }];
+    const asMerged = (job: number) => r.request(job);
+    const first = await asMerged(95);
+    assert.equal(first.result, 'done', first.reason ?? '');
+    const wrong = await asMerged(88);
+    assert.equal(wrong.result, 'refused');
+    assert.match(wrong.reason ?? '', /not this task's pipeline commit/);
+  });
+
+  it('refuses every retry when the task pipeline commit cannot be read', async () => {
+    const r = rig({ headA: null });
+    const out = await r.request(88);
+    assert.equal(out.result, 'refused');
+    assert.match(out.reason ?? '', /pipeline commit cannot be read/);
+    assert.equal(r.fake.writes().length, 0);
   });
 
   it('does not count retries by tasks of other jobs', async () => {
@@ -186,6 +243,7 @@ describe('pipelinesRetryCheck directly', () => {
       store: {
         actions: { count: () => done },
       },
+      task: { name: 't', job: 'pipelines', prompt: JSON.stringify({ head_sha: SHA_A, pipeline_sha: SHA_A }) },
     }) as never;
   const prepared = (scope: string | null): PreparedAction => ({
     target: 't',

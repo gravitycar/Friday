@@ -89,9 +89,14 @@ export function testGate(
     settings: () => Promise.resolve(structuredClone(DEFAULT_ENGINE_SETTINGS)),
     checks: opts.checks,
   });
-  const task = (job: JobKey, ref: string = DEFAULT_REF, extra: { approved?: boolean } = {}) => {
-    const created = store.tasks.create({ job, ref, subject: 'test', created_by: 'mike' });
-    void extra;
+  const task = (job: JobKey, ref: string = DEFAULT_REF, extra: { approved?: boolean; prompt?: string } = {}) => {
+    const created = store.tasks.create({
+      job,
+      ref,
+      subject: 'test',
+      created_by: 'mike',
+      ...(extra.prompt === undefined ? {} : { prompt: extra.prompt }),
+    });
     const run = store.runs.start({
       task: created.handle,
       host: 'mac',

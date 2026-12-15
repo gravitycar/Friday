@@ -4,7 +4,7 @@ How `ion`'s MR pipelines fail, and what fixes each failure. Built from Mike's no
 
 ## Review environments
 
-`test-cypress` runs against a per-MR **review env**: a Kubernetes namespace named from the branch's `CI_COMMIT_REF_SLUG`, cut to 50 characters, in the `mr-review1` cluster. Its UI answers at the `review_env_url` in your item. The auto job `deploy-review-env` builds it. `test-cypress` needs that job to have succeeded. Friday cannot rebuild a review env: when one is broken, escalate and say that the review env needs a rebuild. Never retry or play the manual delete or deploy jobs.
+`test-cypress` runs against a per-MR **review env**: a Kubernetes namespace named from the branch's `CI_COMMIT_REF_SLUG`, cut to 50 characters, in the `mr-review1` cluster. The auto job `deploy-review-env` builds it. `test-cypress` needs that job to have succeeded. Friday cannot rebuild a review env: when one is broken, escalate and say that the review env needs a rebuild. Never retry or play the manual delete or deploy jobs.
 
 ## Classes
 

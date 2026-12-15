@@ -3,7 +3,12 @@ import { afterEach, describe, it } from 'node:test';
 import { jobDefinition } from '../src/jobs/registry.js';
 import { applyFindings } from '../src/scheduler/findings.js';
 import { promptValues } from '../src/runs/prompt.js';
-import { describeFailedJobs, failedJobs, headPipeline, pipelinesPrecheck } from '../src/jobs/pipelines/precheck.js';
+import {
+  describeFailedJobs,
+  failedJobs,
+  failedHeadPipeline,
+  pipelinesPrecheck,
+} from '../src/jobs/pipelines/precheck.js';
 import {
   ION,
   ROOST,
@@ -144,6 +149,10 @@ describe('pipelinesPrecheck findings', () => {
     assert.ok(f);
     assert.equal(f.subject, 'pipeline failed with no failed job listed');
     assert.match(f.values['failed_jobs'] ?? '', /GitLab names no failed job/);
+    assert.match(
+      f.values['failed_jobs'] ?? '',
+      /Read projects\/metarouter%2Fion\/pipelines\/\d+\/bridges with gitlab_read\./,
+    );
     assert.match(f.facts, /GitLab lists no failed job/);
     assert.ok(f.seen.value.endsWith(':none'));
   });
@@ -160,11 +169,71 @@ describe('pipelinesPrecheck findings', () => {
     assert.ok(text.indexOf('- build') < text.indexOf('- unit'));
   });
 
+  it('finds a failed merged-results pipeline and keeps the head and pipeline commits apart', async () => {
+    const MERGE = 'd'.repeat(40);
+    const { result } = await scan(
+      oneFailure({
+        pipelines: { [REF]: [{ id: 100, sha: MERGE, status: 'failed', ref: 'refs/merge-requests/5/merge' }] },
+        mrs: [{ iid: 5, sha: SHA_A, title: 'Add audit log', headPipeline: 100 }],
+      }),
+    );
+    assert.equal(result.findings.length, 1);
+    const f = result.findings[0];
+    assert.ok(f);
+    assert.equal(f.values['head_sha'], SHA_A);
+    assert.equal(f.values['pipeline_sha'], MERGE);
+    assert.deepEqual(f.seen, { key: REF, value: `${SHA_A}:100:88` });
+  });
+
+  it('counts retries against the pipeline commit of a merged-results pipeline', async () => {
+    const MERGE = 'd'.repeat(40);
+    const g = pipelineGitLab(
+      oneFailure({
+        pipelines: { [REF]: [{ id: 100, sha: MERGE, status: 'failed', ref: 'refs/merge-requests/5/merge' }] },
+        mrs: [{ iid: 5, sha: SHA_A, title: 'Add audit log', headPipeline: 100 }],
+      }),
+    );
+    const c = pipelinesCtx({ fake: g.fake });
+    const task = c.store.tasks.create({
+      job: 'pipelines',
+      ref: 'metarouter/other!1',
+      subject: 's',
+      created_by: 'mike',
+    });
+    c.store.actions.record({
+      task: task.handle,
+      action: 'retry_job',
+      target: 'x',
+      scope: `${MERGE}:unit`,
+      result: 'done',
+    });
+    const result = await pipelinesPrecheck(c.ctx);
+    assert.match(result.findings[0]?.values['failed_jobs'] ?? '', /retries already used for this commit: 1/);
+  });
+
+  it('ignores a stale branch pipeline on an older commit', async () => {
+    const { result } = await scan(
+      oneFailure({
+        pipelines: { [REF]: [{ id: 100, sha: SHA_B, status: 'failed' }] },
+        mrs: [{ iid: 5, sha: SHA_A, title: 'Add audit log', headPipeline: 100 }],
+      }),
+    );
+    assert.equal(result.findings.length, 0);
+  });
+
+  it('ignores a merge request whose head pipeline is missing', async () => {
+    const { result } = await scan(
+      oneFailure({ mrs: [{ iid: 5, sha: SHA_A, title: 'Add audit log', headPipeline: null }] }),
+    );
+    assert.equal(result.findings.length, 0);
+  });
+
   it('puts exactly the registry placeholders in the values', async () => {
     const { result } = await scan(oneFailure());
     const expected = jobDefinition('pipelines')
       .placeholders.map((p) => p.name)
       .sort();
+    assert.ok(expected.includes('pipeline_sha'));
     assert.deepEqual(Object.keys(result.findings[0]?.values ?? {}).sort(), expected);
   });
 
@@ -262,14 +331,14 @@ describe('describeFailedJobs and helpers', () => {
   });
 
   it('says none given when GitLab sends no failure reason', () => {
-    const text = describeFailedJobs(ION, [{ job: job(5, 'unit'), retriesUsed: 1 }]);
+    const text = describeFailedJobs(ION, [{ job: job(5, 'unit'), retriesUsed: 1 }], 100);
     assert.match(text, /failure reason: none given, retries already used for this commit: 1\)/);
     assert.match(text, /\n {2}page: https:\/\/x\.invalid\/5$/);
   });
 
   it('stays within 8000 characters and counts the jobs left out', () => {
     const lines = Array.from({ length: 200 }, (_, i) => ({ job: job(i + 1, `n${i}`), retriesUsed: 0 }));
-    const text = describeFailedJobs(ION, lines);
+    const text = describeFailedJobs(ION, lines, 100);
     assert.ok(text.length <= 8000);
     const shown = (text.match(/log path:/g) ?? []).length;
     assert.ok(shown > 0 && shown < 200);
@@ -277,14 +346,21 @@ describe('describeFailedJobs and helpers', () => {
   });
 
   it('does not cut a list that fits', () => {
-    const text = describeFailedJobs(ION, [{ job: job(1, 'a'), retriesUsed: 0 }]);
+    const text = describeFailedJobs(ION, [{ job: job(1, 'a'), retriesUsed: 0 }], 100);
     assert.doesNotMatch(text, /more failed jobs/);
   });
 
-  it('picks the highest pipeline id on the sha', () => {
-    const p = (id: number, sha: string) => ({ id, sha, status: 's', ref: 'r', web_url: 'u', created_at: 'c' });
-    assert.equal(headPipeline([p(1, 'x'), p(3, 'y'), p(2, 'x')], 'x')?.id, 2);
-    assert.equal(headPipeline([p(1, 'x')], 'z'), null);
+  it('accepts a failed head pipeline and rejects null, non-failed and stale branch pipelines', () => {
+    const detail = (head: { sha: string; status: string; ref: string } | null) =>
+      ({
+        sha: 'x',
+        head_pipeline: head === null ? null : { id: 1, web_url: 'u', created_at: 'c', ...head },
+      }) as never;
+    assert.equal(failedHeadPipeline(detail(null)), null);
+    assert.equal(failedHeadPipeline(detail({ sha: 'x', status: 'success', ref: 'b' })), null);
+    assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'b' })), null);
+    assert.equal(failedHeadPipeline(detail({ sha: 'x', status: 'failed', ref: 'b' }))?.id, 1);
+    assert.equal(failedHeadPipeline(detail({ sha: 'y', status: 'failed', ref: 'refs/merge-requests/5/merge' }))?.id, 1);
   });
 
   it('keeps only the newest failed instance without allow_failure', () => {

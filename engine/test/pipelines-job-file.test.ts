@@ -40,7 +40,7 @@ describe('the shipped pipelines job file', () => {
     const allowed = allowedPlaceholders(jobDefinition('pipelines'));
     assert.ok(job.placeholders.length > 0);
     for (const name of job.placeholders) assert.ok(allowed.has(name), name);
-    for (const own of ['mr_url', 'head_sha', 'pipeline_url', 'repo_name', 'failed_jobs']) {
+    for (const own of ['mr_url', 'head_sha', 'pipeline_sha', 'pipeline_url', 'repo_name', 'failed_jobs']) {
       assert.ok(job.placeholders.includes(own), own);
     }
   });
@@ -63,6 +63,7 @@ describe('the shipped pipelines job file', () => {
       values: {
         mr_url: 'https://gitlab.example.invalid/m/5',
         head_sha: 'a'.repeat(40),
+        pipeline_sha: 'a'.repeat(40),
         pipeline_url: 'https://gitlab.example.invalid/p/100',
         repo_name: 'ion',
         failed_jobs: '- unit (stage test, job 88)',
@@ -96,6 +97,7 @@ describe('the shipped playbooks', () => {
       assert.doesNotMatch(text, /friday act/i);
       assert.doesNotMatch(text, /friday gl/i);
       assert.doesNotMatch(text, /screenshot/i);
+      assert.doesNotMatch(text, /review_env_url|in your item/i);
       for (const line of text.split('\n').filter((l) => l.startsWith('|'))) {
         const cells = line.split('|').map((c) => c.trim());
         const action = cells[cells.length - 2] ?? '';

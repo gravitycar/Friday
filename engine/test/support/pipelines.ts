@@ -26,12 +26,14 @@ export interface MrSpec {
   title?: string;
   draft?: boolean;
   author?: number;
+  headPipeline?: number | null;
 }
 
 export interface PipelineSpec {
   id: number;
   sha: string;
   status: string;
+  ref?: string;
 }
 
 export interface JobSpec {
@@ -78,6 +80,23 @@ export function pipelineRoutes(spec: PipelineGitLabSpec = {}): {
   const projectOf = (path: string): string => decodeURIComponent(/^projects\/([^/]+)\//.exec(path)?.[1] ?? '');
   const idOf = (path: string, re: RegExp): number => Number(re.exec(path)?.[1]);
   const user = (id: number) => ({ id, username: id === 7 ? 'mike' : 'other' });
+  const pipelineBody = (project: string, iid: number, p: PipelineSpec) => ({
+    id: p.id,
+    status: p.status,
+    sha: p.sha,
+    ref: p.ref ?? `branch-${iid}`,
+    web_url: `https://gitlab.example.invalid/${project}/-/pipelines/${p.id}`,
+    created_at: '2026-12-14T10:00:00Z',
+  });
+  const headPipelineOf = (project: string, m: MrSpec) => {
+    const all = state.pipelines[mrKey(project, m.iid)] ?? [];
+    if (m.headPipeline === null) return null;
+    const hit =
+      m.headPipeline === undefined
+        ? all.filter((p) => p.sha === m.sha).sort((a, b) => b.id - a.id)[0]
+        : all.find((p) => p.id === m.headPipeline);
+    return hit ? pipelineBody(project, m.iid, hit) : null;
+  };
   const mrBody = (project: string, m: MrSpec) => ({
     id: m.iid + 1000,
     iid: m.iid,
@@ -97,7 +116,7 @@ export function pipelineRoutes(spec: PipelineGitLabSpec = {}): {
     detailed_merge_status: 'mergeable',
     updated_at: '2026-12-14T10:00:00Z',
     diff_refs: { base_sha: 'c'.repeat(40), head_sha: m.sha, start_sha: 'c'.repeat(40) },
-    head_pipeline: null,
+    head_pipeline: headPipelineOf(project, m),
     merge_error: null,
     rebase_in_progress: false,
   });
@@ -136,14 +155,7 @@ export function pipelineRoutes(spec: PipelineGitLabSpec = {}): {
       (req) => {
         const project = projectOf(req.path);
         const iid = idOf(req.path, /merge_requests\/(\d+)\/pipelines$/);
-        return (state.pipelines[mrKey(project, iid)] ?? []).map((p) => ({
-          id: p.id,
-          status: p.status,
-          sha: p.sha,
-          ref: `branch-${iid}`,
-          web_url: `https://gitlab.example.invalid/${project}/-/pipelines/${p.id}`,
-          created_at: '2026-12-14T10:00:00Z',
-        }));
+        return (state.pipelines[mrKey(project, iid)] ?? []).map((p) => pipelineBody(project, iid, p));
       },
     ],
     [
