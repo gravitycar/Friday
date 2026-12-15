@@ -11,6 +11,7 @@ import {
   CommandNameTakenError,
   uninstallService,
 } from '../src/service/install.js';
+import { McpRegistrationError, unregisterMcp } from '../src/service/mcp-registration.js';
 import { plistPath } from '../src/service/launchd.js';
 import { readInstallRecord } from '../src/service/record.js';
 import { makeFakePoc } from './support/fake-poc.js';
@@ -339,5 +340,80 @@ describe('taking over the command name', () => {
     await uninstallService(sys.deps());
     assert.equal(sys.loaded.size, 0);
     assert.ok(!fs.existsSync(plistPath(sys.home)));
+  });
+
+  describe('mcp remove when friday is not registered', () => {
+    const reply = (stdout: string, stderr: string) => ({
+      code: 1,
+      signal: null,
+      stdout,
+      stderr,
+      timedOut: false,
+      aborted: false,
+      overflowed: false,
+    });
+    const real = 'No MCP server named "friday" in user scope';
+
+    for (const [where, stdout, stderr] of [
+      ['stderr', '', real],
+      ['stdout', real, ''],
+      ['stderr in other case', '', real.toUpperCase()],
+    ] as const) {
+      it(`treats the real not-registered reply on ${where} as success`, async () => {
+        const { sys } = setup();
+        const base = sys.deps();
+        const d = sys.deps({
+          run: (cmd, args, opts) =>
+            cmd.endsWith('claude') && args[1] === 'remove'
+              ? Promise.resolve(reply(stdout, stderr))
+              : base.run(cmd, args, opts),
+        });
+        await unregisterMcp(d);
+        const result = await installService(d);
+        assert.equal(result.status?.state, 'running');
+      });
+    }
+
+    for (const text of [
+      'claude: command not found',
+      'Error: not found',
+      'No MCP server named "other" in user scope',
+      'boom',
+    ]) {
+      it(`still fails on ${JSON.stringify(text)}`, async () => {
+        const { sys } = setup();
+        const base = sys.deps();
+        const d = sys.deps({
+          run: (cmd, args, opts) =>
+            cmd.endsWith('claude') && args[1] === 'remove'
+              ? Promise.resolve(reply('', text))
+              : base.run(cmd, args, opts),
+        });
+        await assert.rejects(unregisterMcp(d), McpRegistrationError);
+      });
+    }
+
+    it('completes a second install from the partial state a failed registration left behind', async () => {
+      const { sys, command } = setup();
+      const base = sys.deps();
+      const failing = sys.deps({
+        run: (cmd, args, opts) =>
+          cmd.endsWith('claude') && args[1] === 'remove'
+            ? Promise.resolve(reply('', 'boom'))
+            : base.run(cmd, args, opts),
+      });
+      await assert.rejects(installService(failing), /claude mcp remove failed[\s\S]*Run friday install again/);
+      assert.equal(readInstallRecord(), null);
+      assert.ok(sys.loaded.has(sys.label()));
+      assert.ok(!fs.lstatSync(command).isSymbolicLink());
+      const notRegistered = sys.deps({
+        run: (cmd, args, opts) =>
+          cmd.endsWith('claude') && args[1] === 'remove' ? Promise.resolve(reply('', real)) : base.run(cmd, args, opts),
+      });
+      const result = await installService(notRegistered);
+      assert.equal(result.status?.state, 'running');
+      assert.ok(readInstallRecord() !== null);
+      assert.equal(sys.loaded.size, 1);
+    });
   });
 });

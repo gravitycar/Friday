@@ -2,7 +2,10 @@ import type { ServiceDeps } from './install.js';
 
 export const MCP_SERVER_NAME = 'friday';
 
-const NOT_REGISTERED_RE = /no .mcp server.found|not found/i;
+const NOT_REGISTERED_RE = new RegExp(
+  `no mcp server (?:named ["']?${MCP_SERVER_NAME}["']?|found (?:with name|named)[: ]+["']?${MCP_SERVER_NAME}["']?)`,
+  'i',
+);
 
 export class McpRegistrationError extends Error {}
 
