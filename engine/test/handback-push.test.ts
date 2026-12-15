@@ -302,6 +302,23 @@ describe('push_branch', () => {
     assert.match(String(out.reason), /pushes 1 to 100/);
   });
 
+  it('records the push when a commit subject is enormous', async () => {
+    const r = await setup();
+    fs.writeFileSync(path.join(r.work.dir, 'big.txt'), 'x\n');
+    const msgFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'friday-msg-')), 'msg');
+    fs.writeFileSync(msgFile, `${'s'.repeat(150_000)}\n`);
+    await r.work.git(['add', '--all']);
+    await r.work.git(['commit', '--quiet', '-F', msgFile]);
+    const tip = (await r.work.git(['rev-parse', 'HEAD'])).trim();
+    const { file } = await makeBundle(r.work, 'feat', 'master');
+    const t = stage(r, 'mr-comments', file);
+    const out = await ask(r, t, { action: 'push_branch', branch: 'feat', commit: tip });
+    assert.equal(out.result, 'done', String(out.reason));
+    const rows = r.store.actions.forTask(t.handle);
+    assert.equal(rows.length, 1);
+    assert.ok((rows[0]?.detail ?? '').length < 20_500);
+  });
+
   it('refuses force_push_branch for a task that is not a rebase task', async () => {
     const r = await setup();
     const { file, tip } = await rebased(r);
@@ -464,6 +481,37 @@ describe('force_push_branch', () => {
     const out = await ask(r, t, { action: 'force_push_branch', branch: 'feat', commit: tip });
     assert.equal(out.result, 'refused');
     assert.equal(await bundleRefOf(r, t.handle), null);
+  });
+});
+
+describe('push_branch ref cleanup', () => {
+  it('leaves the action done when the bundle ref cannot be deleted after the push', async () => {
+    let clones: HandbackRig['clones'] | null = null;
+    const r = await setup({
+      wrapHandlers: (h) => ({
+        ...h,
+        push_branch: {
+          ...h.push_branch,
+          prepare: async (req, env) => {
+            const prepared = await h.push_branch.prepare(req, env);
+            await clones?.withClone('metarouter/ion', async (c) => {
+              const gitDir = (await c.git(['rev-parse', '--absolute-git-dir'])).trim();
+              fs.writeFileSync(path.join(gitDir, bundleRef(env.ctx.task) + '.lock'), '');
+            });
+            return prepared;
+          },
+        },
+      }),
+    });
+    clones = r.clones;
+    const { tip, file } = await fastForward(r);
+    const t = stage(r, 'mr-comments', file);
+    const out = await ask(r, t, { action: 'push_branch', branch: 'feat', commit: tip });
+    assert.equal(out.result, 'done', String(out.reason));
+    assert.equal((await r.rgit(['rev-parse', 'feat'])).trim(), tip);
+    const rows = r.store.actions.forTask(t.handle);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.result, 'done');
   });
 });
 

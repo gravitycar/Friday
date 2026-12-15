@@ -73,17 +73,24 @@ export function createHandbackProcessor(deps: HandbackProcessorDeps): HandbackPr
 
     const requests = outbox.actions.map((entry, i) => ({ entry, n: i + 1 }));
     const push = requests.find((r) => isPush(r.entry));
+    const problems: string[] = [];
     if (push !== undefined && files.bundle !== null) {
-      if (files.bundle.kind === 'file' && files.bundle.size <= BUNDLE_MAX_BYTES) {
+      if (files.bundle.kind !== 'file') {
+        problems.push(
+          `The bundle .friday/handback.bundle is a ${files.bundle.kind}, not a regular file, so it was not used.`,
+        );
+      } else if (files.bundle.size > BUNDLE_MAX_BYTES) {
+        problems.push(`The bundle is larger than ${BUNDLE_MAX_BYTES} bytes, so it was not used.`);
+      } else {
         const bundlePath = path.join(dir, 'handback.bundle');
         await ctx.remote.readFile(handle, 'bundle', bundlePath);
         if (fs.statSync(bundlePath).size <= BUNDLE_MAX_BYTES) bundles.put(handle, ctx.runId, bundlePath);
+        else problems.push(`The bundle is larger than ${BUNDLE_MAX_BYTES} bytes, so it was not used.`);
       }
     }
 
     const gctx: GateContext = { task: handle, runId: ctx.runId, origin: 'outbox', runMode: ctx.job.settings.mode };
     const outcomes: ActionOutcome[] = [];
-    const problems: string[] = [];
     const send = async (r: { entry: Record<string, unknown>; n: number }): Promise<boolean> => {
       const name = String(r.entry['action']);
       try {

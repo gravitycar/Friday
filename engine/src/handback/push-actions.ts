@@ -31,6 +31,7 @@ export interface ForcePushBranch extends BaseRequest {
 
 export const PROTECTED_BRANCHES: ReadonlySet<string> = new Set(['master', 'main', 'develop']);
 export const MAX_PUSH_COMMITS = 100;
+const MAX_SUMMARY_CHARS = 20_000;
 export const BUNDLE_REF_PREFIX = 'refs/friday/bundles/';
 
 const BRANCH_RE = /^[A-Za-z0-9._/-]+$/;
@@ -192,8 +193,10 @@ function createPushHandler<R extends PushBranch | ForcePushBranch>(
             throw new ActionRefusal(`the bundle adds ${count} commits; Friday pushes 1 to ${MAX_PUSH_COMMITS}`);
           }
           const summary = (
-            await c.git(['log', '--no-decorate', '--format=%h %s', '-n', '20', `${base}..${req.commit}`])
-          ).trim();
+            await c.git(['log', '--no-decorate', '--format=%h %<(120,trunc)%s', '-n', '20', `${base}..${req.commit}`])
+          )
+            .trim()
+            .slice(0, MAX_SUMMARY_CHARS);
           return { old, count, summary };
         } catch (err) {
           await c.git(['update-ref', '-d', bundleRef(handle)]).catch(() => undefined);
@@ -220,7 +223,7 @@ function createPushHandler<R extends PushBranch | ForcePushBranch>(
         }
         throw err;
       }
-      await c.git(['update-ref', '-d', bundleRef(handle)]);
+      await c.git(['update-ref', '-d', bundleRef(handle)]).catch(() => undefined);
     };
 
     return {

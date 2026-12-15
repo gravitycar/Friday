@@ -95,6 +95,34 @@ describe('action gate checks', () => {
     assert.equal(h.store.actions.forTask(t.handle)[0]?.result, 'done');
   });
 
+  it('records one row with a capped detail when a handler returns an oversize detail', async () => {
+    const calls: string[] = [];
+    const handler: ActionHandler = {
+      action: 'push_branch',
+      parse: (raw) => ({ action: 'push_branch', ref: String(raw['ref']) }),
+      target: (req) => req.ref,
+      prepare: () =>
+        Promise.resolve({
+          target: DEFAULT_REF,
+          scope: null,
+          detail: 'd'.repeat(100_200),
+          perform: () => {
+            calls.push('perform');
+            return Promise.resolve({ pushed: true });
+          },
+        }),
+    };
+    const h = testGate({ handlers: { push_branch: handler } });
+    const t = h.task('mr-comments');
+    const out = await h.gate.request(agent(t), { action: 'push_branch', ref: DEFAULT_REF });
+    assert.equal(out.result, 'done');
+    assert.deepEqual(calls, ['perform']);
+    const rows = h.store.actions.forTask(t.handle);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.result, 'done');
+    assert.equal(rows[0]?.detail?.length, 100_000);
+  });
+
   it('refuses every action for a task whose ref is a story', async () => {
     const h = testGate();
     const t = h.task('ad-hoc', 'sc-47293');

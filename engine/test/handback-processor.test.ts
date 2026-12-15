@@ -270,6 +270,7 @@ describe('handback processor', () => {
         files: { bundle: { kind: 'symlink', size: bundle.length } },
       });
       assert.equal(status(s, t.handle), 'needs feedback');
+      assert.match(notes(s, t.handle), /symlink, not a regular file, so it was not used/);
       assert.deepEqual(s.remote.reads, ['outbox']);
     });
 

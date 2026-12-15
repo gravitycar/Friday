@@ -41,6 +41,12 @@ function isOutwardAction(v: unknown): v is OutwardAction {
   return typeof v === 'string' && (OUTWARD_ACTIONS as readonly string[]).includes(v);
 }
 
+const MAX_DETAIL_CHARS = 100_000;
+
+function capDetail(detail: string | null): string | null {
+  return detail === null || detail.length <= MAX_DETAIL_CHARS ? detail : `${detail.slice(0, MAX_DETAIL_CHARS - 1)}…`;
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -186,7 +192,7 @@ export class ActionGate {
         target,
         scope,
         result,
-        detail: prepared.detail,
+        detail: capDetail(prepared.detail),
       });
       this.deps.log?.info(`action ${result} ${action} ${target} task "${task.name}"`);
       return { action, result, target, reason: null, detail };
