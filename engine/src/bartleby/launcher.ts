@@ -36,7 +36,7 @@ import { RUNNER_PROTOCOL, RUNNER_EXIT, type RunnerConfig } from './protocol.js';
 import type { BartlebyRemoteApi } from './remote.js';
 
 export const BARTLEBY_REPORTING =
-  'How to finish: this machine has no Friday tools. Before you exit, write `.friday/outbox.json` in the repository root: one JSON object `{"version": 1, "actions": [...], "finish": {"status": "done-auto" or "needs feedback", "notes": "..."}}`. Each action is one outward action request with `action`, `ref` and that action\'s fields. To hand back commits, commit them and write a git bundle to `.friday/handback.bundle`. Never push. Friday reads these files after you exit and checks every request. If the file is missing or invalid, Friday hands the task to Mike.';
+  'How to finish: this machine has no Friday tools. Before you exit, write `.friday/outbox.json` in the repository root: one JSON object `{"version": 1, "actions": [...], "finish": {"status": "done-auto" or "needs feedback", "notes": "..."}}`. Each action is one outward action request with `action`, `ref` and that action\'s fields. To hand back commits, commit them on the branch you were given, then run `git bundle create .friday/handback.bundle <branch> --not origin/<target branch> origin/<branch>` and add one action `{"action": "push_branch", "branch": "<branch>", "commit": "<full sha of the branch tip>"}`. Use `force_push_branch` instead only on a rebase task. Never push. Friday reads these files after you exit and checks every request. If the file is missing or invalid, Friday hands the task to Mike.';
 
 export const SWEEP_FAILED_NOTE =
   "Friday could not end every process the run left on Bartleby, so it did not use the run's results.";

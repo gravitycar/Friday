@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { MemoryTokenStore } from '../src/credentials/tokens.js';
@@ -12,6 +13,8 @@ import { RETRY_NOTE } from '../src/queue/recovery.js';
 import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
 import { BartlebyUnreachableError } from '../src/bartleby/errors.js';
 import { FakeBartlebyRemote } from './support/fake-bartleby.js';
+import { makeJobsCheckout } from './support/bartleby-rig.js';
+import { fakeClaude, fixtureLines } from './support/fake-claude.js';
 import { FakeClock } from './support/fake-clock.js';
 import { FakeLauncher } from './support/fake-launcher.js';
 import { FakeGitLab, fakeClient } from './support/fake-gitlab.js';
@@ -255,5 +258,75 @@ describe('startEngine', () => {
     assert.ok(t.store.tasks.get(task.handle).notes.includes('Waiting for Bartleby'));
     assert.ok(remote.calls.includes('ping'));
     await handle.stop('test');
+  });
+
+  it('registers both push actions in the gate', async () => {
+    const { opts } = await options();
+    const checkout = await makeJobsCheckout();
+    const t = testStore();
+    const handle = await startEngine({
+      ...opts,
+      store: t.store,
+      settingsLoader: () => Promise.resolve({ ...DEFAULT_ENGINE_SETTINGS, checkout_path: checkout }),
+    });
+    try {
+      const cases = [
+        ['mr-comments', 'push_branch'],
+        ['rebases', 'force_push_branch'],
+      ] as const;
+      for (const [job, action] of cases) {
+        const task = t.store.tasks.create({ job, ref: 'metarouter/ion!4657', subject: 's', created_by: 'mike' });
+        const out = await handle.context.gate.request(
+          { task: task.handle, runId: null, origin: 'agent' },
+          { action, ref: 'metarouter/ion!4657', branch: 'feat', commit: 'a'.repeat(40) },
+        );
+        assert.equal(out.result, 'refused');
+        assert.match(String(out.reason), /only from a Bartleby handback/, action);
+      }
+    } finally {
+      await handle.stop('test');
+    }
+  });
+
+  it('hands a finished Bartleby run to the real handback processor', async () => {
+    const { opts } = await options();
+    const checkout = await makeJobsCheckout();
+    const t = testStore();
+    const task = t.store.tasks.create({
+      job: 'ad-hoc',
+      ref: 'adhoc-1',
+      subject: 's',
+      created_by: 'mike',
+      prompt: 'x',
+      run_host: 'bartleby',
+    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-es-'));
+    const lines = fixtureLines('success').map((l) =>
+      l
+        .replaceAll('__CWD__', `/srv/quickwin/work/${task.handle}`)
+        .replace(/"mcp_servers":\[[^\]]*\]/, '"mcp_servers":[]'),
+    );
+    const outbox = JSON.stringify({ version: 1, actions: [], finish: { status: 'done-auto', notes: 'finished' } });
+    const remote = new FakeBartlebyRemote({
+      claudeBin: fakeClaude(path.join(dir, 'bin'), { lines, dump: path.join(dir, 'dump') }),
+      outbox,
+      files: { outbox: { kind: 'file', size: outbox.length }, bundle: null },
+    });
+    const handle = await startEngine({
+      ...opts,
+      store: t.store,
+      bartlebyRemote: remote,
+      settingsLoader: () => Promise.resolve({ ...DEFAULT_ENGINE_SETTINGS, checkout_path: checkout }),
+    });
+    try {
+      for (let i = 0; i < 400 && t.store.tasks.get(task.handle).status !== 'done-auto'; i++) {
+        handle.context.queue.wake();
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.equal(t.store.tasks.get(task.handle).status, 'done-auto');
+      assert.deepEqual(remote.reads, ['outbox']);
+    } finally {
+      await handle.stop('test');
+    }
   });
 });

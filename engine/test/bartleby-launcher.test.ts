@@ -157,6 +157,19 @@ describe('BartlebyRunLauncher run record and files', () => {
     assert.ok(fs.existsSync(path.join(stageOf(rig), 'job', 'job.md')));
   });
 
+  it('tells the agent how to hand back commits and never to push', () => {
+    assert.match(BARTLEBY_REPORTING, /\.friday\/outbox\.json/);
+    assert.ok(
+      BARTLEBY_REPORTING.includes(
+        'git bundle create .friday/handback.bundle <branch> --not origin/<target branch> origin/<branch>',
+      ),
+    );
+    assert.ok(BARTLEBY_REPORTING.includes('"action": "push_branch"'));
+    assert.ok(BARTLEBY_REPORTING.includes('force_push_branch'));
+    assert.match(BARTLEBY_REPORTING, /Never push\./);
+    assert.match(BARTLEBY_REPORTING, /rebase task/);
+  });
+
   it('takes the clone branch from the merge request when the task has none', async () => {
     const rig = await makeBartlebyRig();
     const task = rig.task({

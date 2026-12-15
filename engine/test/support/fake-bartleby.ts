@@ -17,6 +17,8 @@ export interface FakeBartlebyOptions {
   captureTo?: string;
   onCall?: (name: string) => void;
   stopDelayMs?: number;
+  outbox?: string | Buffer;
+  bundle?: string | Buffer;
 }
 
 export class FakeBartlebyRemote implements BartlebyRemoteApi {
@@ -25,6 +27,7 @@ export class FakeBartlebyRemote implements BartlebyRemoteApi {
   staged = new Map<string, string>();
   removedClones: string[] = [];
   captured = new Map<string, string>();
+  reads: ('outbox' | 'bundle')[] = [];
 
   constructor(public opts: FakeBartlebyOptions = {}) {}
 
@@ -106,9 +109,12 @@ export class FakeBartlebyRemote implements BartlebyRemoteApi {
     return Promise.resolve(this.opts.files ?? { outbox: null, bundle: null });
   }
 
-  readFile(_handle: string, _which: 'outbox' | 'bundle', dest: string): Promise<void> {
+  readFile(_handle: string, which: 'outbox' | 'bundle', dest: string): Promise<void> {
     this.calls.push('readFile');
-    fs.writeFileSync(dest, '');
+    this.reads.push(which);
+    const failure = this.failures.get('readFile');
+    if (failure) return Promise.reject(failure);
+    fs.writeFileSync(dest, this.opts[which] ?? '');
     return Promise.resolve();
   }
 

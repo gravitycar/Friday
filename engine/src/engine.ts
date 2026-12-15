@@ -12,11 +12,18 @@ import type { GitLabClient } from './gitlab/client.js';
 import { LiveJobModeSource } from './jobs/live-mode-source.js';
 import { JobLibrary } from './jobs/library.js';
 import { BartlebyCloneKeeper, CLONE_SWEEP_MS } from './bartleby/clones.js';
-import { NO_HANDBACK, type HandbackProcessor } from './bartleby/handback.js';
+import type { HandbackProcessor } from './bartleby/handback.js';
 import { BartlebyHost } from './bartleby/host.js';
 import { BARTLEBY_USERS } from './bartleby/layout.js';
 import { BartlebyRunLauncher } from './bartleby/launcher.js';
 import { BartlebyRemote, type BartlebyRemoteApi } from './bartleby/remote.js';
+import {
+  createHandbackProcessor,
+  createPushHandlers,
+  pruneBundleRefs,
+  StagedBundles,
+  type FinishHooks,
+} from './handback/index.js';
 import { createLogger } from './log.js';
 import { EngineControls } from './queue/controls.js';
 import { MacHost, resolveClaudeBin } from './queue/mac-host.js';
@@ -77,6 +84,7 @@ export interface EngineOptions {
   launchers?: Partial<Record<Host, HostLauncher>>;
   bartlebyRemote?: BartlebyRemoteApi;
   handback?: HandbackProcessor;
+  finishHooks?: FinishHooks;
   api?: { socketPath?: string; bartleby?: BartlebyResumeTarget } | false;
 }
 
@@ -150,6 +158,15 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
             kept: report.kept.length,
             failed: report.failed.length,
           });
+          const pruned = await pruneBundleRefs(
+            workspace.clones,
+            (handle) => {
+              const task = store.tasks.find(handle);
+              return task === undefined ? undefined : { closedAt: task.closed_at };
+            },
+            clock.now(),
+          );
+          if (pruned.length > 0) log.info('bundle refs pruned', { refs: pruned });
         } catch (err) {
           log.error('work folder sweep failed', { error: err });
         }
@@ -160,6 +177,22 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       workspaceProblem = err instanceof Error ? err.message : String(err);
       log.error('work folders could not be prepared; no Mac task will run', { message: workspaceProblem });
     }
+
+    const bundles = new StagedBundles();
+    const push = createPushHandlers({
+      clones: workspace.clones,
+      bundles,
+      settings: () => settings.current(),
+      log: log.child('push'),
+    });
+    const gate = createActionGate({
+      store,
+      gitlab,
+      modes: new LiveJobModeSource(jobs),
+      log: log.child('actions'),
+      handlers: push,
+      ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
+    });
 
     await sweepRunFiles();
     recoverInterruptedRuns(store, log.child('recovery'));
@@ -195,7 +228,14 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
           store,
           remote,
           gitlab: gitlab.reader(),
-          handback: opts.handback ?? NO_HANDBACK,
+          handback:
+            opts.handback ??
+            createHandbackProcessor({
+              store,
+              gate,
+              bundles,
+              ...(opts.finishHooks === undefined ? {} : { hooks: opts.finishHooks }),
+            }),
           settings: () => settings.current(),
           log: log.child('bartleby-runs'),
         }),
@@ -230,13 +270,6 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
     const controls = new EngineControls({ store, queue, clock, log: log.child('controls') });
     queue.attachControls(controls);
 
-    const gate = createActionGate({
-      store,
-      gitlab,
-      modes: new LiveJobModeSource(jobs),
-      log: log.child('actions'),
-      ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
-    });
     const identity = new MikeIdentity(gitlab.reader(), log.child('identity'));
     const failures = new CycleFailureItems(store, log.child('failures'));
     const scheduler = new Scheduler({
