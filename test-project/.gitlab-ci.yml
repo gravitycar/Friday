@@ -1,0 +1,8 @@
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^fx\/pipeline-/'
+test:
+  image: node:22
+  script:
+    - npm ci
+    - npm test

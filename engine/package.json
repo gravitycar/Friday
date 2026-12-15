@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run lint && npm test",
+    "fixtures": "npm run build && node dist/scripts/friday-tests/cli.js",
     "gen:api": "tsc -p tsconfig.json; node dist/scripts/gen-api-types.js"
   },
   "devDependencies": {
