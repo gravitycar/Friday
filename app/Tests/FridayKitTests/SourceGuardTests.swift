@@ -25,4 +25,21 @@ import Testing
         #expect(app.contains("Window("))
         #expect(!app.contains("WindowGroup"))
     }
+
+    @Test func sourcesNeverRenderAHandle() throws {
+        let interpolation = try Regex(#"\\\([^)]*[hH]andle[^)]*\)"#)
+        let textOfHandle = try Regex(#"Text\([^)]*[hH]andle"#)
+        for file in try sourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains("handle.rawValue"), "\(file.lastPathComponent) reads a handle's raw value")
+            #expect(text.firstMatch(of: interpolation) == nil, "\(file.lastPathComponent) interpolates a handle")
+            #expect(text.firstMatch(of: textOfHandle) == nil, "\(file.lastPathComponent) shows a handle")
+        }
+    }
+
+    @Test func rowsAreIdentifiedByHandleOnly() throws {
+        let list = try String(
+            contentsOf: RepoPaths.sourcesURL.appendingPathComponent("Friday/TaskListTab.swift"), encoding: .utf8)
+        #expect(list.contains("id: \\.handle"))
+    }
 }
