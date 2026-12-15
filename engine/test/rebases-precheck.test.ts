@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+import { createRebasesPrecheck } from '../src/jobs/rebases/precheck.js';
+import { jobDefinition } from '../src/jobs/registry.js';
+import { promptValues } from '../src/runs/prompt.js';
+import {
+  ION,
+  ROOST,
+  SHA_NEW,
+  SHA_OLD,
+  conflicting,
+  instantSleep,
+  mr,
+  rebasesCtx,
+  rebasesGitLab,
+} from './support/rebases.js';
+import { restoreRoot } from './support/temp-root.js';
+
+afterEach(restoreRoot);
+
+async function scan(mrs: Parameters<typeof rebasesGitLab>[0], prepare?: (c: ReturnType<typeof rebasesCtx>) => void) {
+  const g = rebasesGitLab(mrs);
+  const c = rebasesCtx({ fake: g.fake });
+  prepare?.(c);
+  const result = await createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx);
+  return { ...g, ...c, result };
+}
+
+function openTask(
+  c: ReturnType<typeof rebasesCtx>,
+  ref: string,
+  status: 'new' | 'in progress' | 'needs feedback',
+  withChild = false,
+) {
+  const t = c.store.tasks.create({ job: 'rebases', ref, subject: 'x', created_by: 'job' });
+  if (status !== 'new') c.store.tasks.markInProgress(t.handle);
+  if (status === 'needs feedback') c.store.tasks.escalate(t.handle, 'stuck');
+  if (withChild) {
+    c.store.tasks.create({ job: 'rebases', ref, subject: 'child', parent: t.handle, created_by: 'job' });
+  }
+  return t;
+}
+
+describe('rebasesPrecheck picks only conflicting merge requests', () => {
+  it('reports a conflict with the four registry values and the head sha as the seen value', async () => {
+    const r = await scan([
+      conflicting(5, { title: 'Add audit', sha: SHA_OLD, source_branch: 'feat', target_branch: 'main' }),
+    ]);
+    assert.equal(r.result.findings.length, 1);
+    const f = r.result.findings[0];
+    assert.ok(f);
+    assert.equal(f.ref, `${ION}!5`);
+    assert.equal(f.subject, 'Add audit');
+    assert.deepEqual(Object.keys(f.values).sort(), ['last_seen_sha', 'mr_url', 'source_branch', 'target_branch']);
+    assert.deepEqual(
+      Object.keys(f.values).sort(),
+      jobDefinition('rebases')
+        .placeholders.map((p) => p.name)
+        .sort(),
+    );
+    assert.equal(f.values['last_seen_sha'], SHA_OLD);
+    assert.equal(f.values['source_branch'], 'feat');
+    assert.equal(f.values['target_branch'], 'main');
+    assert.deepEqual(f.seen, { key: `${ION}!5`, value: SHA_OLD });
+  });
+
+  it('leaves a merge request that is only behind alone', async () => {
+    const r = await scan([mr(5, { status: 'need_rebase' })]);
+    assert.equal(r.result.findings.length, 0);
+    assert.equal(r.fake.writes().length, 0);
+  });
+
+  it('picks a merge request GitLab reports as conflict by status alone', async () => {
+    const r = await scan([mr(5, { has_conflicts: false, status: 'conflict' })]);
+    assert.equal(r.result.findings.length, 1);
+  });
+
+  it('picks a draft with a conflict', async () => {
+    const r = await scan([conflicting(5, { draft: true })]);
+    assert.equal(r.result.findings.length, 1);
+  });
+
+  it('picks an approved merge request with a conflict and reads no approvals', async () => {
+    const r = await scan([conflicting(5, { status: 'conflict' })]);
+    assert.equal(r.result.findings.length, 1);
+    assert.ok(r.fake.calls.every((call) => !/approv/.test(call.path)));
+  });
+
+  it('scans each configured repo and skips a clean one', async () => {
+    const r = await scan([conflicting(5, { project: ION }), conflicting(6, { project: ROOST }), mr(7)]);
+    assert.deepEqual(
+      r.result.findings.map((f) => f.ref),
+      [`${ION}!5`, `${ROOST}!6`],
+    );
+  });
+
+  it('orders a stacked merge request after its parent', async () => {
+    const r = await scan([
+      conflicting(2, { source_branch: 'feat-b', target_branch: 'feat-a' }),
+      conflicting(1, { source_branch: 'feat-a' }),
+    ]);
+    assert.deepEqual(
+      r.result.findings.map((f) => f.ref),
+      [`${ION}!1`, `${ION}!2`],
+    );
+  });
+});
+
+describe('rebasesPrecheck and tasks already open', () => {
+  it('skips a merge request whose conflict child is working and does not close it', async () => {
+    const r = await scan([conflicting(5)], (c) => {
+      const t = openTask(c, `${ION}!5`, 'in progress', true);
+      assert.ok(t);
+    });
+    assert.equal(r.result.findings.length, 0);
+    assert.equal(r.store.tasks.openFor('rebases', `${ION}!5`)?.status, 'in progress');
+  });
+
+  it('requeues an interrupted attempt and then reports it with a pending seen value', async () => {
+    let handle = '';
+    const r = await scan([conflicting(5)], (c) => {
+      handle = openTask(c, `${ION}!5`, 'in progress').handle;
+    });
+    const task = r.store.tasks.get(handle);
+    assert.equal(task.status, 'new');
+    assert.match(task.notes, /earlier rebase attempt was interrupted/);
+    assert.equal(r.result.findings.length, 1);
+    assert.match(r.result.findings[0]?.seen.value ?? '', new RegExp(`^${SHA_OLD}\\|pending:`));
+  });
+
+  it('reports a still-new task again with a pending value so the attempt retries it', async () => {
+    const r = await scan([conflicting(5)], (c) => {
+      openTask(c, `${ION}!5`, 'new');
+    });
+    assert.match(r.result.findings[0]?.seen.value ?? '', /\|pending:/);
+  });
+
+  it('closes a new task whose merge request is no longer open', async () => {
+    let handle = '';
+    const r = await scan([], (c) => {
+      handle = openTask(c, `${ION}!6`, 'new').handle;
+    });
+    const t = r.store.tasks.get(handle);
+    assert.equal(t.status, 'done-auto');
+    assert.match(t.notes, /no longer open/);
+  });
+
+  it('closes a new task whose merge request no longer conflicts', async () => {
+    let handle = '';
+    const r = await scan([mr(5, { status: 'mergeable' })], (c) => {
+      handle = openTask(c, `${ION}!5`, 'new').handle;
+    });
+    const t = r.store.tasks.get(handle);
+    assert.equal(t.status, 'done-auto');
+    assert.match(t.notes, /no longer reports a conflict/);
+  });
+
+  it('leaves an escalated task untouched when the conflict is gone', async () => {
+    let handle = '';
+    const r = await scan([mr(5)], (c) => {
+      handle = openTask(c, `${ION}!5`, 'needs feedback').handle;
+    });
+    assert.equal(r.store.tasks.get(handle).status, 'needs feedback');
+  });
+
+  it('keeps a new task of an unscanned project', async () => {
+    let handle = '';
+    const r = await scan([], (c) => {
+      handle = openTask(c, 'other/project!9', 'new').handle;
+    });
+    assert.equal(r.store.tasks.get(handle).status, 'new');
+  });
+
+  it('closes nothing when GitLab fails part-way through the scan', async () => {
+    const g = rebasesGitLab([conflicting(5)]);
+    g.state.failList = ROOST;
+    const c = rebasesCtx({ fake: g.fake });
+    const t = openTask(c, `${ION}!6`, 'new');
+    await assert.rejects(createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx), /GitLab is down/);
+    assert.equal(c.store.tasks.get(t.handle).status, 'new');
+  });
+
+  it('records the finding values on the task prompt', async () => {
+    const g = rebasesGitLab([conflicting(5, { sha: SHA_NEW })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const result = await createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx);
+    const { applyFindings } = await import('../src/scheduler/findings.js');
+    const applied = applyFindings(c.store, c.job, c.ctx.repos, result.findings);
+    const task = applied.recorded[0]?.task;
+    assert.ok(task);
+    assert.equal(promptValues(task)['last_seen_sha'], SHA_NEW);
+  });
+});

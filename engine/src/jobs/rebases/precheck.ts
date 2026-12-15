@@ -1,0 +1,91 @@
+import { formatMrRef, parseMrRef } from '../../actions/refs.js';
+import { hasConflict, openMrsByAuthor } from '../../gitlab/queries.js';
+import type { MR } from '../../gitlab/types.js';
+import { systemClock } from '../../scheduler/clock.js';
+import type { Clock, Finding, Precheck } from '../../scheduler/types.js';
+import { attemptRebases } from './attempt.js';
+import { orderByParents, parentRefs } from './order.js';
+
+export interface RebasesDeps {
+  sleep: Clock['sleep'];
+}
+
+const MR_GONE = 'The merge request is no longer open.';
+const NO_CONFLICT = 'GitLab no longer reports a conflict on this merge request.';
+const INTERRUPTED = "Friday's earlier rebase attempt was interrupted; it tries again now.";
+
+interface Candidate {
+  ref: string;
+  mr: MR;
+}
+
+export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck {
+  const sleep: Clock['sleep'] = deps.sleep ?? ((ms, signal) => systemClock.sleep(ms, signal));
+  return async (ctx) => {
+    for (const task of ctx.store.tasks.listOpen('rebases')) {
+      if (task.parent_handle !== null || task.status !== 'in progress') continue;
+      if (ctx.store.tasks.children(task.handle).some((c) => c.closed_at === null)) continue;
+      ctx.store.tasks.requeue(task.handle, INTERRUPTED);
+    }
+
+    const openRefs = new Set<string>();
+    const candidates: Candidate[] = [];
+    const parents = new Map<string, readonly string[]>();
+    for (const repo of ctx.repos) {
+      ctx.signal.throwIfAborted();
+      const mine = await openMrsByAuthor(ctx.gitlab, repo.project, ctx.me.id);
+      for (const mr of mine) openRefs.add(formatMrRef({ project: repo.project, iid: mr.iid }));
+      for (const mr of mine.filter(hasConflict)) {
+        const ref = formatMrRef({ project: repo.project, iid: mr.iid });
+        candidates.push({ ref, mr });
+        parents.set(ref, parentRefs(mr, repo.project, mine));
+      }
+    }
+
+    const findings: Finding[] = [];
+    const busy = new Set<string>();
+    const found = new Set<string>();
+    for (const { ref, mr } of orderByParents(candidates, parents, ctx.log)) {
+      const open = ctx.store.tasks.openFor('rebases', ref);
+      if (open?.status === 'in progress') {
+        busy.add(ref);
+        continue;
+      }
+      found.add(ref);
+      findings.push({
+        ref,
+        subject: mr.title,
+        description: `Rebase "${mr.title}" (${mr.source_branch}) onto ${mr.target_branch}. GitLab reports a conflict.`,
+        facts: `GitLab reports a conflict between ${mr.source_branch} at ${mr.sha.slice(0, 8)} and ${mr.target_branch}. ${mr.web_url}`,
+        values: {
+          mr_url: mr.web_url,
+          source_branch: mr.source_branch,
+          target_branch: mr.target_branch,
+          last_seen_sha: mr.sha,
+        },
+        seen: {
+          key: ref,
+          value: open?.status === 'new' ? `${mr.sha}|pending:${ctx.now.toISOString()}` : mr.sha,
+        },
+      });
+    }
+
+    const scanned = new Set(ctx.repos.map((r) => r.project));
+    for (const task of ctx.store.tasks.listOpen('rebases')) {
+      if (task.parent_handle !== null || task.status !== 'new') continue;
+      if (busy.has(task.ref) || found.has(task.ref)) continue;
+      const parsed = parseMrRef(task.ref);
+      if (parsed === null || !scanned.has(parsed.project)) continue;
+      const note = openRefs.has(task.ref) ? NO_CONFLICT : MR_GONE;
+      ctx.store.tasks.close(task.handle, 'done-auto', { note });
+      ctx.log.info(`closed "${task.name}": ${note}`);
+    }
+
+    return {
+      findings,
+      after: (recorded, c) => attemptRebases({ sleep, parents }, recorded, c),
+    };
+  };
+}
+
+export const rebasesPrecheck: Precheck = createRebasesPrecheck();

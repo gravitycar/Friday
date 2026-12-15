@@ -14,6 +14,8 @@ import { JobLibrary } from './jobs/library.js';
 import { mrCommentsChecks } from './jobs/mr-comments/checks.js';
 import { createFixChild } from './jobs/mr-comments/fix-child.js';
 import { mrCommentsFinishHook } from './jobs/mr-comments/finish-hook.js';
+import { rebasesChecks } from './jobs/rebases/checks.js';
+import { rebasesFinishHook } from './jobs/rebases/finish-hook.js';
 import { pipelinesRetryCheck } from './jobs/pipelines/retry-limit.js';
 import { BartlebyCloneKeeper, CLONE_SWEEP_MS } from './bartleby/clones.js';
 import type { HandbackProcessor } from './bartleby/handback.js';
@@ -201,6 +203,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       checks: {
         pipelines: { retry_job: pipelinesRetryCheck(() => jobs.job('pipelines')) },
         'mr-comments': mrCommentsChecks,
+        rebases: rebasesChecks,
       },
       ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
     });
@@ -247,6 +250,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
               bundles,
               hooks: {
                 'mr-comments': mrCommentsFinishHook({ store, gate, log: log.child('mr-comments') }),
+                rebases: rebasesFinishHook(),
                 ...opts.finishHooks,
               },
             }),
