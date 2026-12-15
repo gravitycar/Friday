@@ -72,6 +72,18 @@ export function engineLogPath(): string {
   return path.join(logsDir(), 'engine.log');
 }
 
+export function installRecordPath(): string {
+  return path.join(appSupportDir(), 'install.json');
+}
+
+export function engineStdoutLogPath(): string {
+  return path.join(logsDir(), 'engine.stdout.log');
+}
+
+export function engineStderrLogPath(): string {
+  return path.join(logsDir(), 'engine.stderr.log');
+}
+
 export function ensureDir(dir: string): string {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;

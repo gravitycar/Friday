@@ -8,9 +8,12 @@ import {
   appSupportDir,
   dbPath,
   engineLogPath,
+  engineStderrLogPath,
+  engineStdoutLogPath,
   engineSettingsPath,
   ensureDir,
   expandHome,
+  installRecordPath,
   InvalidRootError,
   logsDir,
   runFilesRoot,
@@ -127,5 +130,12 @@ describe('run folders', () => {
     const root = tempRoot();
     assert.equal(runFilesRoot(), path.join(root, 'app-support', 'runs'));
     assert.equal(snapshotsRoot(), path.join(root, 'work', 'snapshots'));
+  });
+
+  it('places the install record and launchd logs under the Friday folders', () => {
+    const root = tempRoot();
+    assert.equal(installRecordPath(), path.join(root, 'app-support', 'install.json'));
+    assert.equal(engineStdoutLogPath(), path.join(root, 'logs', 'engine.stdout.log'));
+    assert.equal(engineStderrLogPath(), path.join(root, 'logs', 'engine.stderr.log'));
   });
 });
