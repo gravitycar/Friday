@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import { runCommand, type ExecResult } from '../exec.js';
+import { SHORTCUT_PREFIXED_FORMAT } from './shortcut-shape.js';
 
 export type TokenKind = 'gitlab' | 'shortcut';
 export const KEYCHAIN_SERVICE = 'friday-engine';
 export const SECURITY_BIN = '/usr/bin/security';
 
 const GITLAB_FORMAT = /^glpat-[A-Za-z0-9._-]{20,200}$/;
-const SHORTCUT_FORMAT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHORTCUT_UUID_FORMAT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEYCHAIN_NOT_FOUND = 44;
 
 export class TokenMissingError extends Error {
@@ -47,8 +48,11 @@ export function checkTokenFormat(kind: TokenKind, token: string): void {
     }
     return;
   }
-  if (!SHORTCUT_FORMAT.test(token)) {
-    throw new InvalidTokenFormatError(kind, 'expected a UUID');
+  if (!SHORTCUT_UUID_FORMAT.test(token) && !SHORTCUT_PREFIXED_FORMAT.test(token)) {
+    throw new InvalidTokenFormatError(
+      kind,
+      'expected a UUID, or three lowercase letters, an underscore, two lowercase letters, an underscore, then 100 to 300 letters, digits, dashes or underscores',
+    );
   }
 }
 

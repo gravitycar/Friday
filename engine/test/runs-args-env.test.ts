@@ -215,4 +215,11 @@ describe('agent env safety rows', () => {
       assert.throws(() => assertNoServiceToken({ X: `pre ${value}` }), AgentEnvError);
     assert.doesNotThrow(() => assertNoServiceToken({ HOME: '/h', PATH: '/p' }));
   });
+
+  it('refuses a value that has the Shortcut token shape', () => {
+    const fake = ['abc_de', 'x'.repeat(10), 'Y-'.repeat(71)].join('_'); // gitleaks:allow
+    assert.throws(() => assertNoServiceToken({ X: fake }), AgentEnvError);
+    assert.throws(() => assertNoServiceToken({ X: `a=${fake}` }), AgentEnvError);
+    assert.doesNotThrow(() => assertNoServiceToken({ X: 'some_ab_short_value', Y: 'abc_de_' + 'k'.repeat(50) }));
+  });
 });

@@ -24,7 +24,13 @@ env | while IFS= read -r line; do
   esac
   case "$line" in
     *glpat-*|*gldt-*|*glrt-*) echo "$name service-token-value" ;;
-    *) echo "$name -" ;;
+    *)
+      if printf '%s\\n' "$line" | grep -Eq '(^|[^A-Za-z0-9_-])[a-z]{3}_[a-z]{2}_[A-Za-z0-9_-]{100,}'; then
+        echo "$name service-token-value"
+      else
+        echo "$name -"
+      fi
+      ;;
   esac
 done
 `;

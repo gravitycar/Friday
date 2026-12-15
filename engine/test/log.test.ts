@@ -74,6 +74,15 @@ describe('logger', () => {
     assert.ok((lines[0] ?? '').includes('[redacted]'));
   });
 
+  it('redacts the Shortcut token shape in messages and fields', () => {
+    const { lines, log } = capture();
+    const fake = ['abc_de', 'x'.repeat(10), 'Y-'.repeat(71)].join('_'); // gitleaks:allow
+    log.info(`using ${fake} now`, { note: `a=${fake}` });
+    const line = lines[0] ?? '';
+    assert.ok(!line.includes(fake) && !line.includes('x'.repeat(10)));
+    assert.ok(line.includes('[redacted]'));
+  });
+
   it('serializes errors', () => {
     const { lines, log } = capture();
     log.error('failed', { err: new Error('boom') });

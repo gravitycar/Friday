@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Host } from '../api/contract.js';
 import { AgentEnvError } from './errors.js';
+import { SHORTCUT_PREFIXED_ANYWHERE_SOURCE } from '../credentials/shortcut-shape.js';
 
 export interface AgentEnvInput {
   host: Host;
@@ -17,7 +18,7 @@ const RESERVED_ENV_NAMES = new Set(['PATH', 'HOME', 'USER', 'TMPDIR']);
 
 const LOGIN_TOKEN_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
 export const SERVICE_TOKEN_KEY_RE = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE|CREDENTIAL|AUTH_SOCK/i;
-export const SERVICE_TOKEN_VALUE_RE = /glpat-|gldt-|glrt-/;
+export const SERVICE_TOKEN_VALUE_RE = new RegExp(`glpat-|gldt-|glrt-|${SHORTCUT_PREFIXED_ANYWHERE_SOURCE}`);
 
 export function buildAgentEnv(i: AgentEnvInput): Record<string, string> {
   if (i.claudeOAuthToken !== undefined && i.host !== 'bartleby')
@@ -52,7 +53,7 @@ export function assertNoServiceToken(env: Readonly<Record<string, string>>): voi
   for (const [key, value] of Object.entries(env)) {
     if (key !== LOGIN_TOKEN_KEY && SERVICE_TOKEN_KEY_RE.test(key))
       throw new AgentEnvError(`The agent environment may not carry ${key}.`);
-    if (SERVICE_TOKEN_VALUE_RE.test(value)) throw new AgentEnvError(`The value of ${key} looks like a GitLab token.`);
+    if (SERVICE_TOKEN_VALUE_RE.test(value)) throw new AgentEnvError(`The value of ${key} looks like a service token.`);
   }
 }
 

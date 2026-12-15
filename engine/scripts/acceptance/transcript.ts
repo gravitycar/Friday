@@ -228,7 +228,7 @@ export function checkEnvKeys(e: EnvKeys, host: 'mac' | 'bartleby'): string[] {
     if (SERVICE_TOKEN_KEY_RE.test(key) && !loginOk) problems.push(`the environment holds ${key}`);
     else if (FORBIDDEN_NAMES.includes(key)) problems.push(`the environment holds ${key}`);
   }
-  for (const key of e.flagged) problems.push(`the value of ${key} looks like a GitLab token`);
+  for (const key of e.flagged) problems.push(`the value of ${key} looks like a service token`);
   if (e.badLines > 0) problems.push(`${e.badLines} line(s) of the key listing could not be read`);
   return [...new Set(problems)];
 }

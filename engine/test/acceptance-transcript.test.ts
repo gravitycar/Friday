@@ -574,6 +574,19 @@ describe('probe job', () => {
     assert.ok(!out.includes('gldt-abc'));
   });
 
+  it('flags a Shortcut-shaped value in the key script without printing it', async () => {
+    const script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'friday-acc-sh-')), 'env-keys.sh');
+    fs.writeFileSync(script, ENV_KEYS_SCRIPT, { mode: 0o755 });
+    const fake = ['abc_de', 'x'.repeat(10), 'Y-'.repeat(71)].join('_'); // gitleaks:allow
+    const out = await runCommandOk('/bin/sh', [script], {
+      env: { PLAIN_VAR: 'some_ab_short_value', SC_LEAK: fake, EMBEDDED: `k=${fake}` },
+    });
+    const parsed = parseEnvKeys(out);
+    assert.equal(parsed.badLines, 0);
+    assert.deepEqual(parsed.flagged.sort(), ['EMBEDDED', 'SC_LEAK']);
+    assert.ok(!out.includes(fake) && !out.includes('x'.repeat(10)));
+  });
+
   it('makes probe handles that pass the task handle check', () => {
     const s = makeSession();
     for (const h of Object.values(s.handles)) assert.match(h, /^tk_[a-z2-7]{16}$/);

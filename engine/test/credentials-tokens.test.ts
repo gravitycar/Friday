@@ -16,6 +16,7 @@ import {
 
 const GITLAB = 'glpat-' + 'x'.repeat(20); // gitleaks:allow
 const SHORTCUT = '12345678-1234-1234-1234-123456789abc'; // gitleaks:allow
+const SC_NEW = ['abc_de', 'x'.repeat(10), 'Y-'.repeat(71)].join('_'); // gitleaks:allow
 
 function result(code: number, stdout = '', stderr = ''): ExecResult {
   return { code, signal: null, stdout, stderr, timedOut: false, aborted: false, overflowed: false };
@@ -39,6 +40,34 @@ describe('token formats', () => {
   it('accepts a GitLab token and a Shortcut UUID', () => {
     checkTokenFormat('gitlab', GITLAB);
     checkTokenFormat('shortcut', SHORTCUT);
+  });
+  it('accepts the 160-character Shortcut shape and the bounds of its body', () => {
+    assert.equal(SC_NEW.length, 160);
+    checkTokenFormat('shortcut', SC_NEW);
+    checkTokenFormat('shortcut', 'abc_de_' + 'k'.repeat(100)); // gitleaks:allow
+    checkTokenFormat('shortcut', 'abc_de_' + 'k'.repeat(300)); // gitleaks:allow
+  });
+  it('rejects things that are not Shortcut tokens, naming both shapes', () => {
+    const bad = [
+      GITLAB,
+      'https://app.shortcut.com/org/story/1',
+      SC_NEW + ' ',
+      SC_NEW + '"',
+      'abc_de_' + 'k'.repeat(99),
+      'abc_de_' + 'k'.repeat(301),
+      'ABC_de_' + 'k'.repeat(150),
+      'abcd_de_' + 'k'.repeat(150),
+      'abc_d_' + 'k'.repeat(150),
+      'abc-de-' + 'k'.repeat(150),
+      '',
+    ];
+    for (const value of bad) {
+      assert.throws(
+        () => checkTokenFormat('shortcut', value),
+        (e: unknown) => e instanceof InvalidTokenFormatError && /UUID, or three lowercase letters/.test(e.message),
+        value.slice(0, 12),
+      );
+    }
   });
   it('rejects malformed tokens', () => {
     for (const bad of ['abc', GITLAB + ' x', GITLAB + '"']) {

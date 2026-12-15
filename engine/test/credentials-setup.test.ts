@@ -136,6 +136,31 @@ describe('token verification', () => {
       return true;
     });
   });
+  it('names the call and the status when GitLab refuses the token', async () => {
+    const calls: string[] = [];
+    const refuseOn =
+      (suffix: string, status: number): typeof fetch =>
+      (url) => {
+        const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+        calls.push(href);
+        if (href.endsWith(suffix)) return Promise.resolve(new Response('{}', { status }));
+        return Promise.resolve(new Response(JSON.stringify({ id: 1, username: 'm' })));
+      };
+    const cases: [string, number, string][] = [
+      ['/user', 401, 'GitLab refused this token (GET /user: 401)'],
+      ['/user', 403, 'GitLab refused this token (GET /user: 403)'],
+      ['/personal_access_tokens/self', 401, 'GitLab refused this token (GET /personal_access_tokens/self: 401)'],
+      ['/personal_access_tokens/self', 403, 'GitLab refused this token (GET /personal_access_tokens/self: 403)'],
+    ];
+    for (const [suffix, status, message] of cases) {
+      await assert.rejects(verifyToken('gitlab', GITLAB, { fetch: refuseOn(suffix, status) }), (e: Error) => {
+        assert.ok(e instanceof TokenRejectedError);
+        assert.equal(e.message, message);
+        assert.ok(!e.message.includes(GITLAB) && !e.message.includes(GITLAB.slice(-4)));
+        return true;
+      });
+    }
+  });
   it('prints an expiry warning when the token expires within 14 days', async () => {
     const now = new Date('2026-12-14T00:00:00Z');
     const run = async (expiresAt: string): Promise<string> => {

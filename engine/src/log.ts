@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { engineLogPath, ensureDir } from './paths.js';
+import { SHORTCUT_PREFIXED_ANYWHERE_SOURCE } from './credentials/shortcut-shape.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type LogFields = Record<string, unknown>;
@@ -28,6 +29,7 @@ export class InvalidLogLevelError extends Error {}
 const LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
 const SECRET_KEY = /token|secret|password|passwd|authorization|cookie|api[-_]?key/i;
 const GITLAB_TOKEN = /glpat-[A-Za-z0-9_-]{16,}/g;
+const SHORTCUT_TOKEN = new RegExp(SHORTCUT_PREFIXED_ANYWHERE_SOURCE, 'g');
 const MAX_DEPTH = 8;
 const ENVELOPE = new Set(['ts', 'level', 'name', 'msg']);
 
@@ -41,7 +43,7 @@ export function levelFromEnv(env: NodeJS.ProcessEnv = process.env): LogLevel {
 }
 
 export function redactString(text: string): string {
-  return text.replace(GITLAB_TOKEN, '[redacted]');
+  return text.replace(GITLAB_TOKEN, '[redacted]').replace(SHORTCUT_TOKEN, '[redacted]');
 }
 
 function redactValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {

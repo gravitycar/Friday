@@ -1,4 +1,4 @@
-import { GitLabAuthError } from '../gitlab/errors.js';
+import { GitLabAuthError, GitLabForbiddenError } from '../gitlab/errors.js';
 import { GitLabClient } from '../gitlab/client.js';
 import { HttpsGitLabTransport } from '../gitlab/transport.js';
 import { currentUser, tokenInfo } from '../gitlab/queries.js';
@@ -101,11 +101,16 @@ export async function verifyToken(kind: TokenKind, token: string, opts: VerifyOp
     });
     let user;
     let info;
+    let call = 'GET /user';
     try {
       user = await currentUser(client);
+      call = 'GET /personal_access_tokens/self';
       info = await tokenInfo(client);
     } catch (e) {
-      if (e instanceof GitLabAuthError) throw new TokenRejectedError('GitLab refused this token');
+      if (e instanceof GitLabAuthError) throw new TokenRejectedError(`GitLab refused this token (${call}: 401)`);
+      if (e instanceof GitLabForbiddenError) {
+        throw new TokenRejectedError(`GitLab refused this token (${call}: ${e.status})`);
+      }
       throw e;
     }
     if (!info.active) throw new TokenRejectedError('GitLab says this token is not active');
