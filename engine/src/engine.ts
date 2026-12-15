@@ -27,6 +27,9 @@ import {
 } from './handback/index.js';
 import { createLogger } from './log.js';
 import { EngineControls } from './queue/controls.js';
+import { reviewsRunHook } from './jobs/reviews/run-hook.js';
+import { findReviewerSkill } from './jobs/reviews/reviewer-skill.js';
+import { resolveReviewerTools } from './jobs/reviews/tools.js';
 import { MacHost, resolveClaudeBin } from './queue/mac-host.js';
 import { RunQueue } from './queue/queue.js';
 import { recoverInterruptedRuns } from './queue/recovery.js';
@@ -249,7 +252,22 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       keeper = new BartlebyCloneKeeper({ remote, host: bartleby, store, clock, log: log.child('bartleby-clones') });
       launchers =
         opts.launchers === undefined
-          ? { mac: new MacHost({ launcher: macLauncher, problem: macProblem }), bartleby }
+          ? {
+              mac: new MacHost({
+                launcher: macLauncher,
+                problem: macProblem,
+                log: log.child('mac'),
+                hooks: {
+                  reviews: reviewsRunHook({
+                    store,
+                    log: log.child('reviews'),
+                    findSkill: () => findReviewerSkill(),
+                    tools: () => resolveReviewerTools(),
+                  }),
+                },
+              }),
+              bartleby,
+            }
           : { bartleby, ...opts.launchers };
       const sweepKeeper = keeper;
       const keepLoop = (async (): Promise<void> => {

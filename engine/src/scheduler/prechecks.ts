@@ -1,4 +1,5 @@
 import { pipelinesPrecheck } from '../jobs/pipelines/precheck.js';
+import { reviewsPrecheck } from '../jobs/reviews/precheck.js';
 import type { PrecheckTable } from './types.js';
 
-export const PRECHECKS: PrecheckTable = { pipelines: pipelinesPrecheck };
+export const PRECHECKS: PrecheckTable = { pipelines: pipelinesPrecheck, reviews: reviewsPrecheck };

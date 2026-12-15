@@ -78,7 +78,7 @@ function refuseSkill(skill: string, why: string): never {
   throw new JobSnapshotError(`The skill ${skill} ${why}, which a job may not do.`);
 }
 
-function checkSkillFrontMatter(text: string, skill: string): void {
+export function checkSkillFrontMatter(text: string, skill: string): void {
   const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
   if (!body.startsWith('---')) return;
   const lines = body.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));

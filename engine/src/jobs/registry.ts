@@ -53,6 +53,20 @@ const ALL_ACTIONS: readonly OutwardAction[] = [
 const macReader: HostRunSpec = { profile: 'mac-reader', commandLines: [] };
 const bartlebyBuilder: HostRunSpec = { profile: 'bartleby-builder', commandLines: [] };
 
+function reviewScript(script: string, ...rest: string[]): CommandLineTemplate {
+  return ['python3', `{{skill_dir}}/scripts/${script}`, '--repo-path', '.', '--mr', '{{mr_iid}}', ...rest];
+}
+
+const reviewsMacReader: HostRunSpec = {
+  profile: 'mac-reader',
+  commandLines: [
+    reviewScript('review_diff.py'),
+    reviewScript('codex_review.py'),
+    reviewScript('codex_review.py', '--reasoning-effort', 'medium'),
+    reviewScript('codex_review.py', '--reasoning-effort', 'xhigh'),
+  ],
+};
+
 function def(d: JobDefinition): JobDefinition {
   return d;
 }
@@ -62,12 +76,18 @@ export const JOB_REGISTRY: Readonly<Record<JobKey, JobDefinition>> = {
     key: 'reviews',
     scheduled: true,
     defaultHost: 'mac',
-    hosts: { mac: macReader },
+    hosts: { mac: reviewsMacReader },
     outwardActions: ['post_review_note', 'post_mr_comment'],
     placeholders: [
-      { name: 'mr_url', description: 'The merge request URL' },
-      { name: 'head_sha', description: "The merge request's current head commit" },
-      { name: 'last_reviewed_sha', description: 'The head commit of the last review' },
+      { name: 'mr_url', description: 'Web URL of the merge request' },
+      { name: 'head_sha', description: 'Head commit under review' },
+      {
+        name: 'last_reviewed_sha',
+        description: 'Head of the last posted review when it is still an ancestor of the head, else "none"',
+      },
+      { name: 'base_sha', description: "Merge base the merge request's diff starts from" },
+      { name: 'target_branch', description: 'Target branch' },
+      { name: 'review_commands', description: 'The exact reviewer-skill command lines, filled in at run start' },
     ],
     options: {
       review_effort: { type: 'enum', values: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { Host } from '../api/contract.js';
 import { AgentEnvError } from './errors.js';
 
@@ -8,7 +9,11 @@ export interface AgentEnvInput {
   path: string;
   tmpdir: string;
   claudeOAuthToken?: string;
+  extraEnv?: Readonly<Record<string, string>>;
 }
+
+const EXTRA_ENV_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
+const RESERVED_ENV_NAMES = new Set(['PATH', 'HOME', 'USER', 'TMPDIR']);
 
 const LOGIN_TOKEN_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
 const TOKEN_KEY_RE = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE|CREDENTIAL|AUTH_SOCK/i;
@@ -32,6 +37,12 @@ export function buildAgentEnv(i: AgentEnvInput): Record<string, string> {
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
   };
+  for (const [name, value] of Object.entries(i.extraEnv ?? {})) {
+    if (!EXTRA_ENV_NAME_RE.test(name) || RESERVED_ENV_NAMES.has(name) || name.startsWith('CLAUDE_'))
+      throw new AgentEnvError(`The agent environment may not be given ${name}.`);
+    if (Object.hasOwn(env, name)) throw new AgentEnvError(`The agent environment already sets ${name}.`);
+    env[name] = value;
+  }
   if (i.claudeOAuthToken !== undefined) env[LOGIN_TOKEN_KEY] = i.claudeOAuthToken;
   assertNoServiceToken(env);
   return env;
@@ -43,4 +54,12 @@ export function assertNoServiceToken(env: Readonly<Record<string, string>>): voi
       throw new AgentEnvError(`The agent environment may not carry ${key}.`);
     if (TOKEN_VALUE_RE.test(value)) throw new AgentEnvError(`The value of ${key} looks like a GitLab token.`);
   }
+}
+
+export function buildMacPath(claudeDir: string, extraDirs: readonly string[], safePath: string): string {
+  for (const dir of extraDirs) {
+    if (!path.isAbsolute(dir) || dir.includes(':'))
+      throw new AgentEnvError(`The PATH folder ${JSON.stringify(dir)} must be an absolute path without a colon.`);
+  }
+  return [claudeDir, ...extraDirs, safePath].join(':');
 }

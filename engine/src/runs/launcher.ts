@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseMrRef } from '../actions/refs.js';
 import { startProcess, type RunningProcess } from '../exec.js';
-import { jobDefinition } from '../jobs/registry.js';
+import { COMMON_PLACEHOLDERS, jobDefinition } from '../jobs/registry.js';
 import { renderPrompt } from '../jobs/template.js';
 import type { JobFile } from '../jobs/job-file.js';
 import type { Logger } from '../log.js';
@@ -13,7 +13,7 @@ import { writeRunSettings } from '../permissions/run-settings.js';
 import { repoFor, resolvedCheckout, type EngineSettingsFile } from '../settings/engine-settings.js';
 import type { RunOutcome, Store, TaskRecord } from '../store/index.js';
 import type { WorkFolders } from '../workspace/work-folders.js';
-import { buildAgentEnv, assertNoServiceToken } from './agent-env.js';
+import { buildAgentEnv, buildMacPath, assertNoServiceToken } from './agent-env.js';
 import type { RunBindings } from './bindings.js';
 import { buildClaudeArgs } from './claude-args.js';
 import { HostNotAllowedError, RunLaunchError } from './errors.js';
@@ -47,6 +47,9 @@ export interface RunExtras {
   readRoots?: readonly string[];
   plugins?: readonly { dir: string; name: string; skills: readonly string[] }[];
   values?: Readonly<Record<string, string>>;
+  promptValues?: Readonly<Record<string, string>>;
+  pathDirs?: readonly string[];
+  env?: Readonly<Record<string, string>>;
 }
 
 export interface MacRunRequest {
@@ -159,20 +162,31 @@ export class MacRunLauncher {
         );
         const mcpPath = path.join(filesDir, 'mcp.json');
         await writeMcpConfig(mcpPath, this.deps.mcpLaunch, binding.token);
+        const extraPrompt = extras.promptValues ?? {};
+        const reserved = new Set([
+          ...Object.keys(values),
+          ...COMMON_PLACEHOLDERS.map((p) => p.name),
+          ...Object.keys(jobDefinition(job.key).options),
+        ]);
+        for (const key of Object.keys(extraPrompt)) {
+          if (reserved.has(key))
+            throw new RunLaunchError(`The prompt value ${key} is already set by Friday or the task.`);
+        }
         prompt = `${renderPrompt({
           job,
           taskName: task.name,
           taskRef: task.ref,
           mode: job.settings.mode,
           jobDir: snap.dir,
-          values,
+          values: { ...values, ...extraPrompt },
         })}\n\n${MAC_REPORTING}`;
         env = buildAgentEnv({
           host: 'mac',
           home: os.homedir(),
           user: os.userInfo().username,
-          path: `${path.dirname(this.deps.claudeBin)}:${SAFE_PATH}`,
+          path: buildMacPath(path.dirname(this.deps.claudeBin), extras.pathDirs ?? [], SAFE_PATH),
           tmpdir: os.tmpdir(),
+          ...(extras.env === undefined ? {} : { extraEnv: extras.env }),
         });
         assertNoServiceToken(env);
         args = buildClaudeArgs({
