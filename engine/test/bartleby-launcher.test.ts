@@ -368,6 +368,20 @@ describe('BartlebyRunLauncher outcomes', () => {
     assert.equal(rig.store.tasks.get(task.handle).status, 'needs feedback');
   });
 
+  it('waits for the remote stop to finish before it collects results after an init problem', async () => {
+    const rig = await makeBartlebyRig({ stopDelayMs: 150 });
+    const task = rig.task({ job: 'ad-hoc', ref: 'adhoc-1', prompt: 'x' });
+    claudeFor(rig, task, { fixture: 'rogue-plugin', hold: true });
+    const report = await runOnce(rig, task);
+    const calls = rig.remote.calls;
+    assert.ok(calls.indexOf('stopAll:done') >= 0);
+    assert.ok(calls.indexOf('stopAll:done') < calls.indexOf('finish'), calls.join(','));
+    assert.equal(report?.outcome, 'failed');
+    const notes = rig.store.tasks.get(task.handle).notes;
+    assert.ok(notes.includes('did not start safely'), notes);
+    assert.ok(!notes.includes("could not collect the run's results"), notes);
+  });
+
   it('returns null and escalates when stopped before a run record exists', async () => {
     const ctrl = new AbortController();
     const rig = await makeBartlebyRig({

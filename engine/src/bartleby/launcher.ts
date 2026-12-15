@@ -303,10 +303,12 @@ export class BartlebyRunLauncher {
     const state: { initProblems: string[] | null } = { initProblems: null };
     const running: { stop?: () => void } = {};
     const stopRemote = (): void => {
-      remote.stopAll().catch((e: unknown) => {
-        log.warn('could not stop the run on Bartleby', { error: String(e) });
-      });
-      running.stop?.();
+      void remote
+        .stopAll()
+        .catch((e: unknown) => {
+          log.warn('could not stop the run on Bartleby', { error: String(e) });
+        })
+        .finally(() => running.stop?.());
     };
     const parser = new StreamParser({
       now: c.now,

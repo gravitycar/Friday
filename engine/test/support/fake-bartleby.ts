@@ -16,6 +16,7 @@ export interface FakeBartlebyOptions {
   corruptSeal?: boolean;
   captureTo?: string;
   onCall?: (name: string) => void;
+  stopDelayMs?: number;
 }
 
 export class FakeBartlebyRemote implements BartlebyRemoteApi {
@@ -90,6 +91,8 @@ export class FakeBartlebyRemote implements BartlebyRemoteApi {
 
   async stopAll(): Promise<void> {
     this.record('stopAll');
+    if (this.opts.stopDelayMs !== undefined) await new Promise((r) => setTimeout(r, this.opts.stopDelayMs));
+    this.calls.push('stopAll:done');
     return Promise.resolve();
   }
 

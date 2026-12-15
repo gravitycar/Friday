@@ -107,6 +107,57 @@ describe('BartlebyRemote command lines', () => {
   }
 });
 
+describe('BartlebyRemote worker call ordering', () => {
+  it('runs worker calls one at a time', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'friday-remote-')));
+    const log = path.join(dir, 'order.log');
+    const bin = path.join(dir, 'ssh');
+    fs.writeFileSync(
+      bin,
+      [
+        '#!/bin/sh',
+        `echo start >> '${log}'`,
+        'sleep 0.2',
+        `echo end >> '${log}'`,
+        'case "$*" in *sessions*) echo \'{"resume":[]}\';; *prepare*) echo \'{"head":null}\';; esac',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const remote = new BartlebyRemote({
+      host: () => HOST,
+      log: createLogger({ name: 'test', sink: () => undefined }),
+      sshBin: bin,
+    });
+    await Promise.all([remote.prepare(KEY), remote.resumeSessions(), remote.resumeSessions()]);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['start', 'end', 'start', 'end', 'start', 'end']);
+  });
+});
+
+describe('BartlebyRemote stop behind a long prepare', () => {
+  it('lets stopAll run once an abort cancels the slow prepare', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'friday-remote-')));
+    const bin = path.join(dir, 'ssh');
+    fs.writeFileSync(bin, ['#!/bin/sh', 'case "$*" in *prepare*) exec sleep 30;; esac', ''].join('\n'), {
+      mode: 0o755,
+    });
+    const remote = new BartlebyRemote({
+      host: () => HOST,
+      log: createLogger({ name: 'test', sink: () => undefined }),
+      sshBin: bin,
+    });
+    const ctrl = new AbortController();
+    const prepared = remote.prepare(KEY, ctrl.signal).catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 200));
+    const stopped = remote.stopAll();
+    const started = Date.now();
+    ctrl.abort('stop');
+    await prepared;
+    await stopped;
+    assert.ok(Date.now() - started < 5000);
+  });
+});
+
 describe('BartlebyRemote errors', () => {
   it('reports exit 255 as Bartleby not answering', async () => {
     const r = rig({ exit: 255, stderr: 'ssh: connect to host failed' });

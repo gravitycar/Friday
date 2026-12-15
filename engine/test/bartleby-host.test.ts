@@ -162,6 +162,31 @@ describe('BartlebyHost waiting for Bartleby', () => {
   });
 });
 
+describe('BartlebyHost leftover run file sweep', () => {
+  it('does not sweep while a run is active after a failed first sweep', async () => {
+    const s = setup();
+    s.remote.failures.set('sweepRunFiles', new Error('busy'));
+    assert.equal(await s.host.ready([]), null);
+    s.remote.failures.delete('sweepRunFiles');
+    const t = s.task('a-1');
+    const running = s.host.run({
+      task: t,
+      job: {} as HostRunRequest['job'],
+      isRetry: false,
+      signal: new AbortController().signal,
+    });
+    await s.clock.advance(READY_TTL_MS + 1);
+    assert.equal(await s.host.ready([]), null);
+    assert.equal(await s.host.reachable(), true);
+    assert.equal(s.remote.calls.filter((c) => c === 'sweepRunFiles').length, 1);
+    s.started[0]?.finish();
+    await running;
+    await s.clock.advance(READY_TTL_MS + 1);
+    await s.host.ready([]);
+    assert.equal(s.remote.calls.filter((c) => c === 'sweepRunFiles').length, 2);
+  });
+});
+
 describe('BartlebyHost open Resume session', () => {
   it('waits while a Resume session is open', async () => {
     const s = setup({ sessions: ['tk_a'] });

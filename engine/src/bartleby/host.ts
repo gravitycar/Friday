@@ -66,12 +66,15 @@ export class BartlebyHost implements HostLauncher {
         reachable: false,
       };
     }
-    if (!this.swept) {
+    if (!this.swept && this.holder === null) {
+      const release = await this.acquire(new AbortController().signal);
       try {
         await remote.sweepRunFiles();
         this.swept = true;
       } catch (e) {
         log.warn('could not sweep leftover run files on Bartleby', { error: String(e) });
+      } finally {
+        release();
       }
     }
     try {

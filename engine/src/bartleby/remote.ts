@@ -102,7 +102,15 @@ function isFileInfo(v: unknown): boolean {
 }
 
 export class BartlebyRemote implements BartlebyRemoteApi {
+  private workerChain: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly o: BartlebyRemoteOptions) {}
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.workerChain.then(fn, fn);
+    this.workerChain = next.catch(() => undefined);
+    return next;
+  }
 
   private sshArgs(role: 'owner' | 'worker', sub: string, args: readonly string[]): string[] {
     const words =
@@ -119,12 +127,15 @@ export class BartlebyRemote implements BartlebyRemoteApi {
     args: readonly string[],
     opts: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<string> {
-    const res = await startProcess(this.o.sshBin ?? 'ssh', this.sshArgs(role, sub, args), {
-      timeoutMs: opts.timeoutMs ?? SHORT_MS,
-      signal: opts.signal,
-    }).result;
-    if (res.code !== 0 || res.timedOut || res.aborted || res.spawnError !== undefined) throw failure(sub, res);
-    return res.stdout;
+    const go = async (): Promise<string> => {
+      const res = await startProcess(this.o.sshBin ?? 'ssh', this.sshArgs(role, sub, args), {
+        timeoutMs: opts.timeoutMs ?? SHORT_MS,
+        signal: opts.signal,
+      }).result;
+      if (res.code !== 0 || res.timedOut || res.aborted || res.spawnError !== undefined) throw failure(sub, res);
+      return res.stdout;
+    };
+    return role === 'worker' ? this.serial(go) : go();
   }
 
   async ping(signal?: AbortSignal): Promise<{ protocol: number; node: boolean }> {
@@ -215,6 +226,10 @@ export class BartlebyRemote implements BartlebyRemoteApi {
   }
 
   readFile(handle: string, which: 'outbox' | 'bundle', dest: string): Promise<void> {
+    return this.serial(() => this.readFileNow(handle, which, dest));
+  }
+
+  private readFileNow(handle: string, which: 'outbox' | 'bundle', dest: string): Promise<void> {
     const args = this.sshArgs('worker', 'read', [handle, which]);
     const cap = which === 'outbox' ? OUTBOX_MAX_BYTES : BUNDLE_MAX_BYTES;
     return new Promise<void>((resolve, reject) => {
