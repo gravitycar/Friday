@@ -226,3 +226,40 @@ describe('repoFor', () => {
     );
   });
 });
+
+describe('engine settings bartleby section', () => {
+  afterEach(() => restoreRoot());
+
+  it('defaults the ssh host when the section is absent and takes a given one', () => {
+    const base = structuredClone(DEFAULT_ENGINE_SETTINGS) as unknown as Record<string, unknown>;
+    delete base['bartleby'];
+    assert.equal(parseEngineSettings(JSON.stringify(base)).bartleby.ssh_host, 'bartleby.local');
+    assert.equal(
+      parseEngineSettings(withChange((o) => (o['bartleby'] = { ssh_host: 'build-box.example' }))).bartleby.ssh_host,
+      'build-box.example',
+    );
+  });
+
+  for (const bad of ['a b', '', 'host;rm', '-o ProxyCommand=x', 'host\n', 5]) {
+    it(`refuses the ssh host ${JSON.stringify(bad)}`, () => {
+      assert.equal(fieldOf(withChange((o) => (o['bartleby'] = { ssh_host: bad }))), '/bartleby/ssh_host');
+    });
+  }
+
+  it('refuses unknown keys in the section and a non-object section', () => {
+    assert.equal(fieldOf(withChange((o) => (o['bartleby'] = { ssh_host: 'x', run_limit: 2 }))), '/bartleby/run_limit');
+    assert.equal(fieldOf(withChange((o) => (o['bartleby'] = 'x'))), '/bartleby');
+  });
+
+  it('omits the section from the file while the host is the default and keeps another host', async () => {
+    tempRoot();
+    await updateEngineSetting({ field: 'run_limit_mac', value: 3 });
+    const written = JSON.parse(await fs.readFile(engineSettingsPath(), 'utf8')) as Record<string, unknown>;
+    assert.ok(!('bartleby' in written));
+    written['bartleby'] = { ssh_host: 'build-box.example' };
+    await fs.writeFile(engineSettingsPath(), JSON.stringify(written));
+    await updateEngineSetting({ field: 'run_limit_mac', value: 4 });
+    const again = JSON.parse(await fs.readFile(engineSettingsPath(), 'utf8')) as { bartleby: { ssh_host: string } };
+    assert.equal(again.bartleby.ssh_host, 'build-box.example');
+  });
+});

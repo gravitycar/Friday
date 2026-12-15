@@ -71,6 +71,21 @@ describe('action log, markers and engine state', () => {
     assert.equal(store.handled.isHandled('reviews', 'g/r!1'), false);
   });
 
+  it('lists markers by key prefix without treating the prefix as a pattern', () => {
+    const { store } = setup();
+    store.handled.mark('ad-hoc', 'bartleby-clone:tk_a', '/w/tk_a');
+    store.handled.mark('reviews', 'bartleby-clone:tk_b', null);
+    store.handled.mark('ad-hoc', 'bartleby-wait:tk_a', 'now');
+    store.handled.mark('ad-hoc', 'bartlebyXclone:tk_c', 'x');
+    const found = store.handled.withPrefix('bartleby-clone:');
+    assert.deepEqual(found.map((m) => [m.job, m.key, m.value]).sort(), [
+      ['ad-hoc', 'bartleby-clone:tk_a', '/w/tk_a'],
+      ['reviews', 'bartleby-clone:tk_b', null],
+    ]);
+    assert.deepEqual(store.handled.withPrefix('%'), []);
+    assert.deepEqual(store.handled.withPrefix('bartleby_clone:'), []);
+  });
+
   it('keeps engine state across a restart and validates the pause time', () => {
     const { store, reopen } = setup();
     store.engine.setControl('stopped');

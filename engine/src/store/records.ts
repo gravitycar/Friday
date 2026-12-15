@@ -92,6 +92,15 @@ export class HandledMarkers {
       .run(job, key, value ?? null, this.now().toISOString());
   }
 
+  withPrefix(prefix: string): { job: JobKey; key: string; value: string | null }[] {
+    const escaped = prefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+    return this.db.prepare(`SELECT job, key, value FROM handled WHERE key LIKE ? || '%' ESCAPE '\\'`).all(escaped) as {
+      job: JobKey;
+      key: string;
+      value: string | null;
+    }[];
+  }
+
   clear(job: JobKey, key: string): void {
     this.db.prepare('DELETE FROM handled WHERE job = ? AND key = ?').run(job, key);
   }

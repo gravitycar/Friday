@@ -397,6 +397,8 @@ describe('provision-remote against a temp tree', () => {
   function stageFiles(sb: Sandbox): void {
     fs.mkdirSync(path.join(sb.stage, 'bin'), { recursive: true });
     fs.mkdirSync(path.join(sb.stage, 'audit'));
+    fs.mkdirSync(path.join(sb.stage, 'runner'));
+    fs.writeFileSync(path.join(sb.stage, 'runner', 'runner.js'), 'js');
     exe(path.join(sb.stage, 'bin', 'ownership-audit.sh'), 'exit 0');
     fs.writeFileSync(path.join(sb.stage, 'audit', 'ownership-audit.js'), 'js');
     for (const n of ['setup-quickwin-tools.sh', 'setup-quickwin-repos.sh', 'setup-quickwin-user.sh'])

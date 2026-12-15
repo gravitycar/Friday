@@ -10,6 +10,8 @@ import { ApiSocketInUseError } from '../src/api/errors.js';
 import { apiSocketPath, runFilesRoot } from '../src/paths.js';
 import { RETRY_NOTE } from '../src/queue/recovery.js';
 import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
+import { BartlebyUnreachableError } from '../src/bartleby/errors.js';
+import { FakeBartlebyRemote } from './support/fake-bartleby.js';
 import { FakeClock } from './support/fake-clock.js';
 import { FakeLauncher } from './support/fake-launcher.js';
 import { FakeGitLab, fakeClient } from './support/fake-gitlab.js';
@@ -220,6 +222,38 @@ describe('startEngine', () => {
     fs.rmSync(sock);
     const handle = await startEngine(opts);
     assert.ok(fs.lstatSync(sock).isSocket());
+    await handle.stop('test');
+  });
+
+  it('registers the Bartleby host and clone keeper, so Bartleby tasks wait when it is down', async () => {
+    const { opts } = await options();
+    const checkout = await makeCheckout({
+      'jobs/reviews/job.md': WEEKDAY_MD,
+      'jobs/ad-hoc/job.md': '---\nname: Ask Friday\nmode: dry-run\nmodel: opus\nbudget_usd: 5\n---\n{{task_prompt}}\n',
+    });
+    const remote = new FakeBartlebyRemote();
+    remote.failures.set('ping', new BartlebyUnreachableError('down'));
+    const t = testStore();
+    const task = t.store.tasks.create({
+      job: 'ad-hoc',
+      ref: 'adhoc-1',
+      subject: 's',
+      created_by: 'mike',
+      prompt: 'x',
+      run_host: 'bartleby',
+    });
+    const handle = await startEngine({
+      ...opts,
+      store: t.store,
+      bartlebyRemote: remote,
+      settingsLoader: () => Promise.resolve({ ...DEFAULT_ENGINE_SETTINGS, checkout_path: checkout }),
+    });
+    for (let i = 0; i < 200 && !t.store.tasks.get(task.handle).notes.includes('Waiting for Bartleby'); i++) {
+      handle.context.queue.wake();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(t.store.tasks.get(task.handle).notes.includes('Waiting for Bartleby'));
+    assert.ok(remote.calls.includes('ping'));
     await handle.stop('test');
   });
 });

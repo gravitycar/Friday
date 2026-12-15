@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import {
+  BartlebyResumeOpenError,
+  BartlebyRunnerError,
+  BartlebyUnreachableError,
+  BranchMovedError,
+  RunFilesMismatchError,
+} from '../src/bartleby/errors.js';
 import { CommandFailedError } from '../src/exec.js';
 import {
   GitLabHttpError,
@@ -43,6 +50,12 @@ const table: [string, () => unknown, StartErrorKind][] = [
   ['GitLab 502', () => new GitLabHttpError(502, 'GET', '/x', 'bad gateway'), 'transient'],
   ['FolderInUseError', () => new FolderInUseError('tk_1'), 'transient'],
   ['fetch TypeError', () => new TypeError('fetch failed'), 'transient'],
+  ['BartlebyUnreachableError', () => new BartlebyUnreachableError('down'), 'transient'],
+  ['BartlebyResumeOpenError', () => new BartlebyResumeOpenError(), 'transient'],
+  ['clone failure from the runner', () => new BartlebyRunnerError('prepare', 73, 'x'), 'transient'],
+  ['missing branch from the runner', () => new BartlebyRunnerError('prepare', 74, 'x'), 'escalate'],
+  ['BranchMovedError', () => new BranchMovedError('a'.repeat(40), 'b'.repeat(40)), 'escalate'],
+  ['RunFilesMismatchError', () => new RunFilesMismatchError(['prompt.md']), 'escalate'],
   ['GitLab 400', () => new GitLabHttpError(400, 'GET', '/x', 'bad'), 'escalate'],
   ['GitLabNotFoundError', () => new GitLabNotFoundError(404, 'GET', '/x', 'none'), 'escalate'],
   ['WorktreeDirtyError', () => new WorktreeDirtyError('/f', 'M x'), 'escalate'],

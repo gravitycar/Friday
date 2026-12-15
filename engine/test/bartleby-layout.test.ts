@@ -26,7 +26,7 @@ function constants(): string[] {
 
 const DATA_DIRS = [layout.BARTLEBY_LAYOUT.work, layout.BARTLEBY_LAYOUT.runs, layout.BARTLEBY_LAYOUT.env];
 
-const INSTALLED_BIN = new Set([...fs.readdirSync(path.join(scriptDir, 'bin')), 'audit']);
+const INSTALLED_BIN = new Set([...fs.readdirSync(path.join(scriptDir, 'bin')), 'audit', 'runner']);
 
 function installedBinPath(lit: string): boolean {
   const prefix = layout.BARTLEBY_LAYOUT.bin + '/';

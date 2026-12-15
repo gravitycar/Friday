@@ -30,6 +30,15 @@ for f in "$STAGE"/audit/*; do
   install -m 0644 "$f" /srv/quickwin/bin/audit/
 done
 
+if [ -L /srv/quickwin/bin/runner ] || { [ -e /srv/quickwin/bin/runner ] && [ ! -O /srv/quickwin/bin/runner ]; }; then
+  echo "provision-remote: /srv/quickwin/bin/runner is a symlink or not owned by $(id -un)" >&2
+  exit 1
+fi
+install -d -m 0755 /srv/quickwin/bin/runner
+for f in "$STAGE"/runner/*; do
+  install -m 0644 "$f" /srv/quickwin/bin/runner/
+done
+
 bash "$STAGE/setup-quickwin-tools.sh" --git-name "$GIT_NAME" --git-email "$GIT_EMAIL" < /dev/null
 bash "$STAGE/setup-quickwin-repos.sh" < /dev/null
 

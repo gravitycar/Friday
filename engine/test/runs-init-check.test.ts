@@ -109,3 +109,21 @@ describe('checkInit', () => {
     assert.deepEqual(checkInit(init({ mcpServers: [] }), { ...expectation, mcpServers: [] }), []);
   });
 });
+
+describe('checkInit with a remote working folder', () => {
+  const remote: InitExpectation = { ...expectation, cwd: '/srv/quickwin/work/tk_a', resolveCwd: (p) => p };
+
+  it('compares the paths as given, without resolving them on this machine', () => {
+    assert.deepEqual(checkInit(init({ cwd: '/srv/quickwin/work/tk_a' }), remote), []);
+  });
+
+  it('still reports a different folder', () => {
+    const problems = checkInit(init({ cwd: '/srv/quickwin/work/tk_b' }), remote);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0] ?? '', /not \/srv\/quickwin\/work\/tk_a/);
+  });
+
+  it('does not accept a missing folder', () => {
+    assert.equal(checkInit(init({ cwd: null }), remote).length, 1);
+  });
+});

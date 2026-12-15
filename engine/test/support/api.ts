@@ -95,10 +95,9 @@ export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
   const checkout = await makeCheckout(o.files ?? ALL_JOB_FILES);
   const settingsFile = engineSettingsPath();
   fs.mkdirSync(appSupportDir(), { recursive: true });
-  fs.writeFileSync(
-    settingsFile,
-    `${JSON.stringify({ ...DEFAULT_ENGINE_SETTINGS, checkout_path: checkout }, null, 2)}\n`,
-  );
+  const fileSettings: Partial<typeof DEFAULT_ENGINE_SETTINGS> = { ...DEFAULT_ENGINE_SETTINGS };
+  delete fileSettings.bartleby;
+  fs.writeFileSync(settingsFile, `${JSON.stringify({ ...fileSettings, checkout_path: checkout }, null, 2)}\n`);
   const lines: Record<string, unknown>[] = [];
   const log = createLogger({
     name: 'test',

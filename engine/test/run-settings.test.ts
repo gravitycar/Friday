@@ -255,3 +255,37 @@ test('a read root that is a symlink into a denied path is refused', () => {
     RunSettingsInputError,
   );
 });
+
+test('validates files read from a local stage against the path they will run from', async () => {
+  const root = tempRoot();
+  const runFrom = '/srv/quickwin/runs/tk_a-20261215120000-abcd/settings';
+  const rendered = renderRunFiles(
+    {
+      profile: 'bartleby-builder',
+      workDir: '/srv/quickwin/work/tk_a',
+      readRoots: ['/srv/quickwin/runs/tk_a-20261215120000-abcd/job'],
+      commandLines: [],
+      values: {},
+      home: '/home/quickwin',
+      defaultBranch: 'master',
+    },
+    runFrom,
+    { nodePath: '/srv/quickwin/toolchains/node-22.23.4/bin/node' },
+  );
+  const stage = path.join(root, 'stage', 'settings');
+  fs.mkdirSync(stage, { recursive: true });
+  for (const [name, text] of Object.entries(rendered.files)) fs.writeFileSync(path.join(stage, name), text);
+  const only = (p: string): boolean => p === '/srv/quickwin/toolchains/node-22.23.4/bin/node';
+  await validateRunFiles(runFrom, rendered, { readDir: stage, isExecutable: only });
+  await assert.rejects(
+    validateRunFiles(runFrom, rendered, { readDir: stage, isExecutable: () => false }),
+    (e: unknown) => e instanceof RunSettingsInvalidError && e.problems.some((p) => /is not executable/.test(p)),
+  );
+  await assert.rejects(validateRunFiles(runFrom, rendered, { isExecutable: only }), RunSettingsInvalidError);
+  fs.appendFileSync(path.join(stage, 'guard-config.json'), ' ');
+  await assert.rejects(
+    validateRunFiles(runFrom, rendered, { readDir: stage, isExecutable: only }),
+    (e: unknown) =>
+      e instanceof RunSettingsInvalidError && e.problems.some((p) => /guard-config\.json differs/.test(p)),
+  );
+});

@@ -1,3 +1,4 @@
+import { BartlebyResumeOpenError, BartlebyRunnerError, BartlebyUnreachableError } from '../bartleby/errors.js';
 import { CommandFailedError } from '../exec.js';
 import { GitLabHttpError, GitLabNetworkError, GitLabRateLimitedError } from '../gitlab/errors.js';
 import { FolderInUseError, MrHeadMovedError } from '../workspace/errors.js';
@@ -17,6 +18,9 @@ export function classifyStartError(err: unknown): { kind: StartErrorKind; messag
     err instanceof GitLabNetworkError ||
     (err instanceof GitLabHttpError && err.status >= 500) ||
     err instanceof FolderInUseError ||
+    err instanceof BartlebyUnreachableError ||
+    err instanceof BartlebyResumeOpenError ||
+    (err instanceof BartlebyRunnerError && err.transient) ||
     (err instanceof TypeError && /fetch/i.test(message))
   ) {
     return { kind: 'transient', message };

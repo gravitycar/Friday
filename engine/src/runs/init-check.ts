@@ -7,6 +7,7 @@ export interface InitExpectation {
   plugins: readonly { name: string; skills: readonly string[] }[];
   mcpServers: readonly string[];
   cwd: string;
+  resolveCwd?: (p: string) => string;
 }
 
 function real(p: string): string {
@@ -46,7 +47,8 @@ export function checkInit(init: InitInfo, exp: InitExpectation): string[] {
   }
   if (init.permissionMode !== 'dontAsk')
     problems.push(`The permission mode is ${init.permissionMode ?? 'missing'}, not dontAsk.`);
-  if (init.cwd === null || real(init.cwd) !== real(exp.cwd))
+  const resolve = exp.resolveCwd ?? real;
+  if (init.cwd === null || resolve(init.cwd) !== resolve(exp.cwd))
     problems.push(`The working folder is ${init.cwd ?? 'missing'}, not ${exp.cwd}.`);
   return problems;
 }

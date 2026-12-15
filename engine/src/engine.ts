@@ -11,6 +11,12 @@ import { createGitLabClient } from './gitlab/client.js';
 import type { GitLabClient } from './gitlab/client.js';
 import { LiveJobModeSource } from './jobs/live-mode-source.js';
 import { JobLibrary } from './jobs/library.js';
+import { BartlebyCloneKeeper, CLONE_SWEEP_MS } from './bartleby/clones.js';
+import { NO_HANDBACK, type HandbackProcessor } from './bartleby/handback.js';
+import { BartlebyHost } from './bartleby/host.js';
+import { BARTLEBY_USERS } from './bartleby/layout.js';
+import { BartlebyRunLauncher } from './bartleby/launcher.js';
+import { BartlebyRemote, type BartlebyRemoteApi } from './bartleby/remote.js';
 import { createLogger } from './log.js';
 import { EngineControls } from './queue/controls.js';
 import { MacHost, resolveClaudeBin } from './queue/mac-host.js';
@@ -69,6 +75,8 @@ export interface EngineOptions {
   claudeBin?: string | null;
   mcpLaunch?: McpLaunch | null;
   launchers?: Partial<Record<Host, HostLauncher>>;
+  bartlebyRemote?: BartlebyRemoteApi;
+  handback?: HandbackProcessor;
   api?: { socketPath?: string; bartleby?: BartlebyResumeTarget } | false;
 }
 
@@ -176,13 +184,48 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
             mcpLaunch,
           })
         : null;
+    let keeper: BartlebyCloneKeeper | null = null;
+    let launchers = opts.launchers;
+    if (launchers === undefined || opts.bartlebyRemote !== undefined) {
+      const remote =
+        opts.bartlebyRemote ??
+        new BartlebyRemote({ host: () => settings.current().bartleby.ssh_host, log: log.child('bartleby') });
+      const bartleby = new BartlebyHost({
+        launcher: new BartlebyRunLauncher({
+          store,
+          remote,
+          gitlab: gitlab.reader(),
+          handback: opts.handback ?? NO_HANDBACK,
+          settings: () => settings.current(),
+          log: log.child('bartleby-runs'),
+        }),
+        remote,
+        store,
+        clock,
+        log: log.child('bartleby'),
+      });
+      keeper = new BartlebyCloneKeeper({ remote, host: bartleby, store, clock, log: log.child('bartleby-clones') });
+      launchers =
+        opts.launchers === undefined
+          ? { mac: new MacHost({ launcher: macLauncher, problem: macProblem }), bartleby }
+          : { bartleby, ...opts.launchers };
+      const sweepKeeper = keeper;
+      const keepLoop = (async (): Promise<void> => {
+        while (!stopController.signal.aborted) {
+          await clock.sleep(CLONE_SWEEP_MS, stopController.signal);
+          if (stopController.signal.aborted) break;
+          await sweepKeeper.sweep();
+        }
+      })();
+      undo.push({ name: 'stop the Bartleby clone sweep', run: () => keepLoop });
+    }
     const queue = new RunQueue({
       store,
       jobs,
       settings,
       clock,
       log: log.child('queue'),
-      launchers: opts.launchers ?? { mac: new MacHost({ launcher: macLauncher, problem: macProblem }) },
+      launchers,
     });
     const controls = new EngineControls({ store, queue, clock, log: log.child('controls') });
     queue.attachControls(controls);
@@ -231,7 +274,12 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
           bindings,
           gate,
           gitlab: gitlab.reader(),
-          ...(opts.api?.bartleby === undefined ? {} : { bartleby: opts.api.bartleby }),
+          ...(keeper === null ? {} : { bartlebyFolderExists: (p: string) => keeper.folderExists(p) }),
+          ...(opts.api?.bartleby === undefined
+            ? keeper === null
+              ? {}
+              : { bartleby: { sshHost: settings.current().bartleby.ssh_host, user: BARTLEBY_USERS.worker } }
+            : { bartleby: opts.api.bartleby }),
         }),
         log: log.child('api'),
         ...(opts.api?.socketPath === undefined ? {} : { socketPath: opts.api.socketPath }),

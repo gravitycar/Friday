@@ -194,12 +194,17 @@ function checkSettings(text: string, dir: string, exact: ReadonlySet<string>, pr
     problems.push('the hook command does not point at the run folder guard');
 }
 
-export async function validateRunFiles(dir: string, expected: RunFiles): Promise<void> {
+export interface ValidateOptions {
+  readDir?: string;
+  isExecutable?: (p: string) => boolean;
+}
+
+export async function validateRunFiles(dir: string, expected: RunFiles, opts: ValidateOptions = {}): Promise<void> {
   const problems: string[] = [];
   const actual = {} as Record<RunFileName, string>;
   for (const name of RUN_FILE_NAMES) {
     try {
-      actual[name] = await fs.readFile(path.join(dir, name), 'utf8');
+      actual[name] = await fs.readFile(path.join(opts.readDir ?? dir, name), 'utf8');
     } catch (e) {
       problems.push(`${name} could not be read: ${(e as Error).message}`);
     }
@@ -221,11 +226,16 @@ export async function validateRunFiles(dir: string, expected: RunFiles): Promise
   const nodeMatch = /^OUT=\$\('([^']+)' "\$HERE\/merge-guard\.mjs"/m.exec(actual['merge-guard.sh']);
   if (!nodeMatch) problems.push('merge-guard.sh does not name a node binary');
   else {
-    try {
-      await fs.access(nodeMatch[1] as string, 1);
-      if (!(await fs.stat(nodeMatch[1] as string)).isFile()) problems.push(`node path ${nodeMatch[1]} is not a file`);
-    } catch {
-      problems.push(`node path ${nodeMatch[1]} is not executable`);
+    const nodePath = nodeMatch[1] as string;
+    if (opts.isExecutable !== undefined) {
+      if (!opts.isExecutable(nodePath)) problems.push(`node path ${nodePath} is not executable`);
+    } else {
+      try {
+        await fs.access(nodePath, 1);
+        if (!(await fs.stat(nodePath)).isFile()) problems.push(`node path ${nodePath} is not a file`);
+      } catch {
+        problems.push(`node path ${nodePath} is not executable`);
+      }
     }
   }
   if (problems.length > 0) throw new RunSettingsInvalidError(problems);

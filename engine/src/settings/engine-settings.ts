@@ -16,6 +16,7 @@ export interface EngineSettingsFile {
   run_limits: { mac: number };
   checkout_path: string;
   repos: RepoConfig[];
+  bartleby: { ssh_host: string };
 }
 
 export const DEFAULT_ENGINE_SETTINGS: EngineSettingsFile = {
@@ -27,8 +28,10 @@ export const DEFAULT_ENGINE_SETTINGS: EngineSettingsFile = {
     { project: 'metarouter/roost', default_branch: 'master', test_only: false },
     { project: 'mike.andersen/friday-tests', default_branch: 'main', test_only: true },
   ],
+  bartleby: { ssh_host: 'bartleby.local' },
 };
 
+const SSH_HOST_RE = /^[A-Za-z0-9._-]+$/;
 const PROJECT_RE = /^[\w.-]+(\/[\w.-]+)+$/;
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -60,7 +63,8 @@ export function parseEngineSettings(text: string): EngineSettingsFile {
     throw new EngineSettingsError('', `The engine settings file is not valid JSON: ${(err as Error).message}`);
   }
   if (!isObject(raw)) throw new EngineSettingsError('', 'The engine settings file must hold one JSON object.');
-  requireKeys(raw, ['version', 'run_limits', 'checkout_path', 'repos'], '');
+  const baseKeys = ['version', 'run_limits', 'checkout_path', 'repos'];
+  requireKeys(raw, 'bartleby' in raw ? [...baseKeys, 'bartleby'] : baseKeys, '');
   if (raw.version !== 1) throw new EngineSettingsError('/version', 'The engine settings file version must be 1.');
   if (!isObject(raw.run_limits)) throw new EngineSettingsError('/run_limits', 'run_limits must be an object.');
   requireKeys(raw.run_limits, ['mac'], '/run_limits');
@@ -89,7 +93,17 @@ export function parseEngineSettings(text: string): EngineSettingsFile {
     }
     return { project: r.project, default_branch: r.default_branch, test_only: r.test_only };
   });
-  return { version: 1, run_limits: { mac }, checkout_path: raw.checkout_path, repos };
+  let sshHost = DEFAULT_ENGINE_SETTINGS.bartleby.ssh_host;
+  if ('bartleby' in raw) {
+    if (!isObject(raw.bartleby)) throw new EngineSettingsError('/bartleby', 'bartleby must be an object.');
+    requireKeys(raw.bartleby, ['ssh_host'], '/bartleby');
+    const host = raw.bartleby.ssh_host;
+    if (typeof host !== 'string' || !SSH_HOST_RE.test(host)) {
+      throw new EngineSettingsError('/bartleby/ssh_host', 'ssh_host must be a host name with no spaces or symbols.');
+    }
+    sshHost = host;
+  }
+  return { version: 1, run_limits: { mac }, checkout_path: raw.checkout_path, repos, bartleby: { ssh_host: sshHost } };
 }
 
 export async function loadEngineSettings(file: string = engineSettingsPath()): Promise<EngineSettingsFile> {
@@ -145,7 +159,9 @@ export async function updateEngineSetting(
     next.checkout_path = change.value;
   }
   ensureDir(appSupportDir());
-  await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+  const { bartleby, ...rest } = next;
+  const written = bartleby.ssh_host === DEFAULT_ENGINE_SETTINGS.bartleby.ssh_host ? rest : next;
+  await writeFileAtomic(file, `${JSON.stringify(written, null, 2)}\n`, 0o600);
   return next;
 }
 
