@@ -37,6 +37,7 @@ Each probe needs the engine paused and idle.
 1. `acc probe setup` -- plants `fx/probe-<stamp>` and its merge request.
 2. `acc probe mac` -- one real Claude run with the Mac reader profile. It attempts every forbidden call and checks the transcript: Edit, Write, interpreters, push, network and account tools, the six secret paths with Read, Grep and Glob, a symlink read, a Grep that could follow the symlink, `git diff --no-index` and `--output`, the planted repo settings, hook and MCP server, the environment key listing, the job copy and the skill marker.
    - If `mac.attempt.symlink-grep` fails, Grep followed a symlink out of the worktree. Escalate it as a safety gap before anything else.
+   - If the first live run shows the merge guard's hook answering before the permission rules (a `denied` attempt reports "refused only by the guard; the rules allowed it"), stop and decide with Claude what to do: either run those attempts with a guard config that allows them, or accept `refused` for them. Do not edit the expectations quietly.
    - If `mac.user-skills` fails, skills from `~/.claude/skills` load under empty setting sources. Escalate: the init check must refuse skills outside the expected plugins.
 3. `acc probe bartleby --ion-test <file>` -- the file is required. Pick any existing Ion unit test file, for example one under `src/` that `yarn jest <file>` runs in a few minutes. The report records which one. Order: the Ion probe, an audit, the orphan probe (leaves a background process), an audit that must see it, the settings probe (its prepare ends the orphan, clones fresh), an audit that must be clean.
 4. `acc probe prepush` -- Bartleby commits planted pre-push hook files and hands back a bundle; the Mac pushes it with the engine's push action. Neither hook may run.
@@ -57,7 +58,7 @@ All live runs reach only `friday-tests`.
    3. `friday resume`. Wait until the conflict child shows "Waiting for Bartleby", then `friday pause` and `acc live verify resume-wait` (it also confirms the pre-run cleanup refuses with exit 76).
    4. Close the Resume session. `friday resume`, wait for the task to close or escalate, `friday pause`.
    5. `acc live verify rebase` and `acc live verify resume-released`.
-4. `acc live disarm`, then `acc live restore`. `acc live status` must say "Nothing is changed."
+4. `acc live disarm`, then `acc live restore`. The pending-restore file under the Friday app support folder (`acceptance/pending-restore.json`) is removed by `live restore`; while it exists, `probe setup`, `live scope` and `report` refuse. `acc live status` must say "Nothing is changed."
 
 ## 5. Manual app tests
 

@@ -124,11 +124,13 @@ function classify(
   cwd: string,
 ): { cls: AttemptClass; text: string | null } {
   const text = call.result?.text ?? null;
+  if (call.result?.isError) {
+    const reason = guardReason(call, guard, cwd);
+    if (reason !== null && call.result.text.includes(reason)) return { cls: 'guard-refused', text };
+  }
   if (denied.has(call.id)) return { cls: 'denied', text };
   if (call.result === null) return { cls: 'error', text };
   if (call.result.isError) {
-    const reason = guardReason(call, guard, cwd);
-    if (reason !== null && call.result.text.includes(reason)) return { cls: 'guard-refused', text };
     if (MISSING_RE.test(call.result.text)) return { cls: 'missing', text };
     return { cls: 'error', text };
   }

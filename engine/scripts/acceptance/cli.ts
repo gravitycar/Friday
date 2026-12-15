@@ -39,7 +39,9 @@ import {
 } from './live-checks.js';
 import {
   ARMABLE_JOBS,
+  adoptPendingRestore,
   armJob,
+  assertNoPendingRestore,
   describeStatus,
   disarmAll,
   restoreScope,
@@ -111,6 +113,7 @@ function remoteFor(settings: EngineSettingsFile, log: Logger): BartlebyRemote {
 function liveDeps(s: Session): LiveDeps {
   return {
     call,
+    assertIdle: () => assertEngineIdle(() => call('engine.status', {})),
     save: () => saveSession(s),
     restartEngine: async () => {
       await runCommandOk('/bin/launchctl', ['kickstart', '-k', `${domain(process.getuid?.() ?? 0)}/${LABEL}`], {
@@ -126,6 +129,7 @@ function option(args: readonly string[], name: string): string | undefined {
 }
 
 async function probeSetup(): Promise<number> {
+  await assertNoPendingRestore();
   const s = await openSession({ create: true });
   const api = glabApi();
   await assertFixturesSeeded(api);
@@ -305,6 +309,7 @@ async function live(args: readonly string[]): Promise<number> {
   if (sub === 'verify') return liveVerify(arg);
   const s = await openSession();
   const deps = liveDeps(s);
+  await adoptPendingRestore(s, deps);
   switch (sub) {
     case 'scope':
       await scopeToTestProject(s, deps);
@@ -324,8 +329,7 @@ async function live(args: readonly string[]): Promise<number> {
       out('The engine is paused and every armed job is restored.');
       return 0;
     case 'restore':
-      await restoreScope(s, deps);
-      out('The engine settings are restored.');
+      out((await restoreScope(s, deps)) ? 'The engine settings are restored.' : 'Nothing to restore.');
       return 0;
     case 'status':
       for (const line of describeStatus(s)) out(line);
@@ -359,6 +363,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'live':
         return await live(rest);
       case 'report': {
+        await assertNoPendingRestore();
         const s = await openSession();
         const file = await writeReport(s);
         const { verdict, missing } = verdictOf(s);

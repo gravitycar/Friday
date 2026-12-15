@@ -8,15 +8,18 @@ import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
 import {
   ARM_SCHEDULE,
   armJob,
+  assertNoPendingRestore,
   describeStatus,
   disarmAll,
+  pendingRestorePath,
   restoreScope,
   scopeToTestProject,
   type LiveDeps,
 } from '../scripts/acceptance/live-scope.js';
 import { UsageError } from '../scripts/acceptance/session.js';
 import { makeSession } from './support/acceptance.js';
-import { restoreRoot } from './support/temp-root.js';
+import { main } from '../scripts/acceptance/cli.js';
+import { restoreRoot, tempRoot } from './support/temp-root.js';
 
 afterEach(() => restoreRoot());
 
@@ -77,6 +80,156 @@ const setFields = (rig: Rig, job: string): [string, unknown][] =>
   rig.calls
     .filter((c) => c.method === 'jobs.setField' && (c.params as { job: string }).job === job)
     .map((c) => [(c.params as { field: string }).field, (c.params as { value: unknown }).value]);
+
+describe('pending restore file', () => {
+  it('refuses a second scope while a restore is pending, even from a new session', async () => {
+    const rig = makeRig();
+    await scopeToTestProject(makeSession(), rig.deps);
+    await assert.rejects(scopeToTestProject(makeSession(), rig.deps), /restore is pending/);
+    await assert.rejects(assertNoPendingRestore(pendingRestorePath(rig.file)), UsageError);
+  });
+
+  it('restores the true originals from a new session and then clears the file', async () => {
+    const rig = makeRig();
+    const original = fs.readFileSync(rig.file, 'utf8');
+    await scopeToTestProject(makeSession(), rig.deps);
+    await armJob(makeSession(), 'reviews', rig.deps);
+    const later = makeSession();
+    await disarmAll(later, rig.deps);
+    assert.deepEqual(rig.jobs['reviews'], { enabled: false, mode: 'dry-run', schedule: '*/30 7-17 * * 1-5' });
+    assert.equal(await restoreScope(later, rig.deps), true);
+    assert.equal(fs.readFileSync(rig.file, 'utf8'), original);
+    assert.equal(fs.existsSync(pendingRestorePath(rig.file)), false);
+    await assertNoPendingRestore(pendingRestorePath(rig.file));
+  });
+
+  it('says nothing was restored when nothing is pending', async () => {
+    const rig = makeRig();
+    assert.equal(await restoreScope(makeSession(), rig.deps), false);
+  });
+
+  it('waits for an idle engine before restarting it', async () => {
+    const rig = makeRig();
+    await scopeToTestProject(makeSession(), rig.deps);
+    rig.deps.assertIdle = () => Promise.reject(new Error('wait for agents'));
+    const restarts = rig.restarts;
+    await assert.rejects(restoreScope(makeSession(), rig.deps), /wait for agents/);
+    assert.equal(rig.restarts, restarts);
+  });
+});
+
+describe('pending restore file contents', () => {
+  const pendingOf = (rig: Rig): { settings: { original: string | null } | null; jobs: Record<string, unknown> } =>
+    JSON.parse(fs.readFileSync(pendingRestorePath(rig.file), 'utf8')) as ReturnType<typeof pendingOf>;
+
+  it('is written by scope, extended by arm and shrunk by disarm', async () => {
+    const rig = makeRig();
+    const original = fs.readFileSync(rig.file, 'utf8');
+    const s = makeSession();
+    await scopeToTestProject(s, rig.deps);
+    assert.equal(pendingOf(rig).settings?.original, original);
+    assert.deepEqual(pendingOf(rig).jobs, {});
+    await armJob(s, 'reviews', rig.deps);
+    assert.deepEqual(pendingOf(rig).jobs['reviews'], {
+      enabled: false,
+      mode: 'dry-run',
+      schedule: '*/30 7-17 * * 1-5',
+    });
+    await armJob(makeSession(), 'rebases', rig.deps);
+    assert.deepEqual(Object.keys(pendingOf(rig).jobs).sort(), ['rebases', 'reviews']);
+    await disarmAll(makeSession(), rig.deps);
+    assert.deepEqual(pendingOf(rig).jobs, {});
+    assert.equal(pendingOf(rig).settings?.original, original);
+  });
+
+  it('arm from a new session keeps the true originals recorded earlier', async () => {
+    const rig = makeRig();
+    await scopeToTestProject(makeSession(), rig.deps);
+    await armJob(makeSession(), 'reviews', rig.deps);
+    await armJob(makeSession(), 'reviews', rig.deps);
+    assert.deepEqual(pendingOf(rig).jobs['reviews'], {
+      enabled: false,
+      mode: 'dry-run',
+      schedule: '*/30 7-17 * * 1-5',
+    });
+  });
+
+  it('waits for an idle engine before scoping', async () => {
+    const rig = makeRig();
+    const original = fs.readFileSync(rig.file, 'utf8');
+    rig.deps.assertIdle = () => Promise.reject(new Error('wait for agents'));
+    await assert.rejects(scopeToTestProject(makeSession(), rig.deps), /wait for agents/);
+    assert.equal(rig.restarts, 0);
+    assert.equal(fs.readFileSync(rig.file, 'utf8'), original);
+    assert.equal(fs.existsSync(pendingRestorePath(rig.file)), false);
+  });
+
+  describe('when the file is corrupt', () => {
+    const corrupt = ['{not json', 'null', '[]', '{"settings":null,"jobs":null}', ''];
+    for (const text of corrupt) {
+      it(`refuses scope, arm, disarm and restore and leaves ${JSON.stringify(text)} alone`, async () => {
+        const rig = makeRig();
+        fs.mkdirSync(path.dirname(pendingRestorePath(rig.file)), { recursive: true });
+        fs.writeFileSync(pendingRestorePath(rig.file), text);
+        const settings = fs.readFileSync(rig.file, 'utf8');
+        const clear = /pending restore file .* is not readable; fix or remove it by hand/;
+        await assert.rejects(scopeToTestProject(makeSession(), rig.deps), clear);
+        await assert.rejects(armJob(makeSession(), 'reviews', rig.deps), clear);
+        await assert.rejects(restoreScope(makeSession(), rig.deps), clear);
+        await assert.rejects(assertNoPendingRestore(pendingRestorePath(rig.file)), clear);
+        assert.equal(fs.readFileSync(pendingRestorePath(rig.file), 'utf8'), text);
+        assert.equal(fs.readFileSync(rig.file, 'utf8'), settings);
+        assert.equal(rig.restarts, 0);
+        assert.equal(
+          rig.calls.some((c) => c.method === 'jobs.setField'),
+          false,
+        );
+      });
+    }
+  });
+});
+
+describe('command line refusals while a restore is pending', () => {
+  const run = async (args: string[]): Promise<{ code: number; err: string }> => {
+    let err = '';
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (chunk: string | Uint8Array): boolean => {
+      err += String(chunk);
+      return true;
+    };
+    try {
+      return { code: await main(args), err };
+    } finally {
+      process.stderr.write = write;
+    }
+  };
+
+  const plant = (text: string): string => {
+    tempRoot();
+    const file = pendingRestorePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return file;
+  };
+
+  it('refuses probe setup and report while a restore is pending', async () => {
+    const file = plant(JSON.stringify({ settings: { original: null }, jobs: {} }));
+    for (const args of [['probe', 'setup'], ['report']]) {
+      const r = await run(args);
+      assert.equal(r.code, 2);
+      assert.match(r.err, /restore is pending/);
+    }
+    assert.equal(fs.existsSync(file), true);
+  });
+
+  it('refuses report with a corrupt file and leaves it as it is', async () => {
+    const file = plant('{broken');
+    const r = await run(['report']);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /is not readable; fix or remove it by hand/);
+    assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
+  });
+});
 
 describe('live scope', () => {
   it('limits the repos to the test project, records the original and restarts the engine', async () => {
@@ -167,6 +320,7 @@ describe('live arm and disarm', () => {
     const s = makeSession();
     await scopeToTestProject(s, rig.deps);
     s.restore = null;
+    fs.rmSync(pendingRestorePath(rig.file));
     await assert.rejects(armJob(s, 'reviews', rig.deps), UsageError);
   });
 

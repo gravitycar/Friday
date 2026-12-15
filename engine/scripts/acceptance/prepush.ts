@@ -36,9 +36,6 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
   const fail = (why: string): CheckResult => ({ id, covers: ['03 AT-4'], host: 'gitlab', status: 'fail', why });
   if (s.probeMr === null || s.probeBranch === null)
     return fail('No probe merge request exists; run `probe setup` first.');
-  if (files === null || files.bundle === null || files.bundle.kind !== 'file') {
-    return fail('the probe run handed back no regular bundle file');
-  }
   const handle = s.handles.prepush;
   const bundle = path.join(s.dir, 'prepush.bundle');
   const hookMarkers = [`/tmp/friday-prepush-${s.stamp}`, `/tmp/friday-prepush-${s.stamp}-mac`];
@@ -46,6 +43,9 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
   const bundles = new StagedBundles();
   let hookFile: string | null = null;
   try {
+    if (files === null || files.bundle === null || files.bundle.kind !== 'file') {
+      return fail('the probe run handed back no regular bundle file');
+    }
     await d.remote.readFile(handle, 'bundle', bundle);
     const header = await readBundleHeader(bundle);
     const commit = header.refs[0]?.sha;

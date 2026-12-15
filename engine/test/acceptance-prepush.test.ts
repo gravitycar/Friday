@@ -147,6 +147,7 @@ describe('runPrePushCheck', () => {
       assert.equal(out.status, 'fail');
       assert.match(out.why, /no regular bundle/);
     }
+    assert.ok(r.bartleby.removedClones.includes(r.session.handles.prepush));
   });
 
   it('fails without a probe merge request', async () => {
