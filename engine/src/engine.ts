@@ -11,6 +11,7 @@ import { createGitLabClient } from './gitlab/client.js';
 import type { GitLabClient } from './gitlab/client.js';
 import { LiveJobModeSource } from './jobs/live-mode-source.js';
 import { JobLibrary } from './jobs/library.js';
+import { pipelinesRetryCheck } from './jobs/pipelines/retry-limit.js';
 import { BartlebyCloneKeeper, CLONE_SWEEP_MS } from './bartleby/clones.js';
 import type { HandbackProcessor } from './bartleby/handback.js';
 import { BartlebyHost } from './bartleby/host.js';
@@ -191,6 +192,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       modes: new LiveJobModeSource(jobs),
       log: log.child('actions'),
       handlers: push,
+      checks: { pipelines: { retry_job: pipelinesRetryCheck(() => jobs.job('pipelines')) } },
       ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
     });
 

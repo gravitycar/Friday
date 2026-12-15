@@ -94,9 +94,14 @@ export const JOB_REGISTRY: Readonly<Record<JobKey, JobDefinition>> = {
     hosts: { mac: macReader },
     outwardActions: ['retry_job'],
     placeholders: [
-      { name: 'mr_url', description: 'The merge request URL' },
-      { name: 'head_sha', description: "The merge request's current head commit" },
-      { name: 'failed_jobs', description: 'The failed pipeline jobs' },
+      { name: 'mr_url', description: 'Web URL of the merge request' },
+      { name: 'head_sha', description: 'Head commit the failed pipeline ran on' },
+      { name: 'pipeline_url', description: 'Web URL of the failed pipeline' },
+      { name: 'repo_name', description: 'Last part of the project path, which names the playbook' },
+      {
+        name: 'failed_jobs',
+        description: 'One block per failed job: name, stage, id, failure reason, retries used, log path',
+      },
     ],
     options: { retry_limit: { type: 'integer', min: 0, max: 2, default: 2 } },
     precheck: 'pipelines',
