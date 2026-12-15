@@ -45,6 +45,9 @@ export function describePlan(inv: PocInventory): string[] {
       ? `Uninstall the Claude plugin ${PLUGIN_KEY}${inv.plugin.marketplaceOnlyFriday ? ` and remove the ${MARKETPLACE} marketplace` : ''}`
       : `Claude plugin ${PLUGIN_KEY} is not installed${inv.plugin.marketplaceOnlyFriday ? `; remove the ${MARKETPLACE} marketplace if present` : ''}`,
   );
+  if (inv.plugin.otherMikeMapsPlugins.length > 0) {
+    lines.push(`Keep the ${MARKETPLACE} marketplace: it also provides ${inv.plugin.otherMikeMapsPlugins.join(', ')}`);
+  }
   if (inv.plugin.dataDirs.length > 0) lines.push(`Delete plugin data: ${inv.plugin.dataDirs.join(', ')}`);
   lines.push(
     `Remove ${inv.worktrees.length} POC worktree(s): ${inv.worktrees.map((w) => w.path).join(', ') || 'none'}`,
@@ -57,7 +60,12 @@ export function describePlan(inv: PocInventory): string[] {
   return lines;
 }
 
-async function checkPocHome(d: RetireDeps, inv: PocInventory): Promise<void> {
+async function resumable(resolved: string, prior: RetireState | null): Promise<boolean> {
+  if (prior === null || (await real(prior.pocHome)) !== resolved) return false;
+  return exists(path.join(appSupportDir(), 'poc-archive', prior.stamp, 'state.db'));
+}
+
+async function checkPocHome(d: RetireDeps, inv: PocInventory, prior: RetireState | null): Promise<void> {
   if (inv.pocHome === null) return;
   const resolved = await real(inv.pocHome);
   const home = await real(d.home);
@@ -68,7 +76,7 @@ async function checkPocHome(d: RetireDeps, inv: PocInventory): Promise<void> {
   if (!resolved.startsWith(`${home}${path.sep}`)) {
     throw new RetireRefusedError(`The POC state folder ${inv.pocHome} is outside your home folder; refusing.`);
   }
-  if (!(await exists(path.join(inv.pocHome, 'state.db')))) {
+  if (!(await exists(path.join(inv.pocHome, 'state.db'))) && !(await resumable(resolved, prior))) {
     throw new RetireRefusedError(`${inv.pocHome} holds no state.db, so it does not look like the POC; refusing.`);
   }
 }
@@ -109,7 +117,7 @@ export async function retireMac(
       `A POC run is in progress (${inv.liveLocks.map((l) => `pid ${l.pid}`).join(', ')}); wait for it to end.`,
     );
   }
-  await checkPocHome(d, inv);
+  await checkPocHome(d, inv, prior);
   if (inv.shortcutTokenFile && !opts.dropShortcutToken) {
     try {
       await d.tokens.read('shortcut');
@@ -144,12 +152,7 @@ export async function retireMac(
   d.out(`Removed ${labels.length} POC launchd job(s).`);
 
   for (const file of inv.swiftbar.fridayFiles) await fs.rm(file, { force: true });
-  if (
-    inv.swiftbar.dir !== null &&
-    inv.pocHome !== null &&
-    inv.swiftbar.otherFiles.length === 0 &&
-    inv.swiftbar.dir === path.join(inv.pocHome, 'swiftbar')
-  ) {
+  if (inv.unsetSwiftbarDir) {
     const unset = await d.run('defaults', ['delete', SWIFTBAR_DOMAIN, 'PluginDirectory']);
     if (unset.code !== 0 && !ALREADY_GONE.test(`${unset.stdout}${unset.stderr}`)) {
       throw new Error(`defaults delete exited ${unset.code}: ${unset.stderr.trim()}`);
@@ -179,9 +182,11 @@ export async function retireMac(
     ensureDir(path.dirname(archive));
     await fs.mkdir(archive, { recursive: true, mode: 0o700 });
     await fs.chmod(archive, 0o700);
-    for (const name of ['state.db', 'state.db-wal', 'state.db-shm', 'config.json', 'logs']) {
-      const src = path.join(inv.pocHome, name);
-      if (await exists(src)) await fs.cp(src, path.join(archive, name), { recursive: true });
+    if (await exists(path.join(inv.pocHome, 'state.db'))) {
+      for (const name of ['state.db', 'state.db-wal', 'state.db-shm', 'config.json', 'logs']) {
+        const src = path.join(inv.pocHome, name);
+        if (await exists(src)) await fs.cp(src, path.join(archive, name), { recursive: true });
+      }
     }
     await fs.rm(path.join(inv.pocHome, 'shortcut-token'), { force: true });
     await fs.rm(inv.pocHome, { recursive: true, force: true });

@@ -59,6 +59,7 @@ async function launchdLoaded(d: RetireDeps): Promise<RetirementCheck> {
 async function swiftbar(d: RetireDeps, mapsRoot: string): Promise<RetirementCheck> {
   const dir = await swiftbarDir(d);
   if (dir === null) return ok('swiftbar', 'PluginDirectory is not set');
+  if (!(await exists(dir))) return bad('swiftbar', `PluginDirectory names ${dir}, which no longer exists`);
   const found: string[] = [];
   for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
     const file = path.join(dir, name);

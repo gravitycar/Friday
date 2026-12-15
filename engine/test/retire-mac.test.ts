@@ -189,6 +189,116 @@ describe('retireMac --yes order', () => {
   });
 });
 
+describe('retireMac resuming a partial removal', () => {
+  afterEach(restoreRoot);
+
+  async function interrupted(): Promise<RetireRig> {
+    const rig = ready();
+    await retireMac(rig.d, YES);
+    fs.mkdirSync(path.join(rig.pocHome, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(rig.pocHome, 'leftover.txt'), 'left behind');
+    return rig;
+  }
+
+  it('finishes the removal and marks the step when the archive holds state.db', async () => {
+    const rig = await interrupted();
+    const state = await loadState();
+    assert.ok(state);
+    delete state.steps.mac;
+    fs.writeFileSync(statePath(), JSON.stringify(state));
+    const archived = path.join(appSupportDir(), 'poc-archive', state.stamp, 'state.db');
+    const before = fs.readFileSync(archived);
+    await retireMac(rig.d, YES);
+    assert.ok(!fs.existsSync(rig.pocHome));
+    assert.deepEqual(fs.readFileSync(archived), before);
+    assert.ok((await loadState())?.steps.mac);
+  });
+
+  it('never overwrites the earlier archive with what the interrupted folder still holds', async () => {
+    const rig = await interrupted();
+    const state = await loadState();
+    assert.ok(state);
+    delete state.steps.mac;
+    fs.writeFileSync(statePath(), JSON.stringify(state));
+    const archive = path.join(appSupportDir(), 'poc-archive', state.stamp);
+    const archivedConfig = fs.readFileSync(path.join(archive, 'config.json'), 'utf8');
+    fs.writeFileSync(path.join(rig.pocHome, 'config.json'), '{"projects":[],"replaced":true}');
+    fs.writeFileSync(path.join(rig.pocHome, 'logs', 'late.log'), 'late');
+    await retireMac(rig.d, YES);
+    assert.equal(fs.readFileSync(path.join(archive, 'config.json'), 'utf8'), archivedConfig);
+    assert.ok(!fs.existsSync(path.join(archive, 'logs', 'late.log')));
+    assert.ok(!fs.existsSync(rig.pocHome));
+  });
+
+  it('still refuses a folder without state.db when no state was saved', async () => {
+    const rig = ready();
+    fs.rmSync(path.join(rig.pocHome, 'state.db'));
+    await assert.rejects(retireMac(rig.d, YES), /holds no state\.db/);
+    assert.ok(fs.existsSync(rig.pocHome));
+  });
+
+  it('still refuses when the saved state names a different folder', async () => {
+    const rig = await interrupted();
+    const state = await loadState();
+    assert.ok(state);
+    state.pocHome = path.join(rig.home, 'elsewhere');
+    fs.writeFileSync(statePath(), JSON.stringify(state));
+    await assert.rejects(retireMac(rig.d, YES), /holds no state\.db/);
+    assert.ok(fs.existsSync(path.join(rig.pocHome, 'leftover.txt')));
+  });
+
+  it('still refuses when the saved archive has no state.db', async () => {
+    const rig = await interrupted();
+    const state = await loadState();
+    assert.ok(state);
+    fs.rmSync(path.join(appSupportDir(), 'poc-archive', state.stamp, 'state.db'));
+    await assert.rejects(retireMac(rig.d, YES), /holds no state\.db/);
+  });
+});
+
+describe('retireMac SwiftBar folder spelling and marketplace scope', () => {
+  afterEach(restoreRoot);
+
+  it('unsets PluginDirectory when it is stored with a trailing slash', async () => {
+    const rig = ready();
+    rig.sys.swiftbarDir = `${rig.swiftbarDir}/`;
+    await retireMac(rig.d, YES);
+    assert.ok(rig.calls.includes('defaults delete com.ameba.SwiftBar PluginDirectory'));
+  });
+
+  it('unsets PluginDirectory when it is stored with a leading tilde', async () => {
+    const rig = ready();
+    assert.ok(rig.swiftbarDir.startsWith(`${rig.home}${path.sep}`));
+    rig.sys.swiftbarDir = `~${rig.swiftbarDir.slice(rig.home.length)}`;
+    await retireMac(rig.d, YES);
+    assert.ok(rig.calls.includes('defaults delete com.ameba.SwiftBar PluginDirectory'));
+  });
+
+  it('unsets PluginDirectory when it is stored through a symlink', async () => {
+    const rig = ready();
+    const link = path.join(rig.home, 'sb-link');
+    fs.symlinkSync(rig.swiftbarDir, link);
+    rig.sys.swiftbarDir = link;
+    await retireMac(rig.d, YES);
+    assert.ok(rig.calls.includes('defaults delete com.ameba.SwiftBar PluginDirectory'));
+  });
+
+  it('keeps the marketplace when another plugin from it is installed', async () => {
+    const rig = ready();
+    const file = path.join(rig.claudeDir, 'plugins', 'installed_plugins.json');
+    const body = JSON.parse(fs.readFileSync(file, 'utf8')) as { plugins?: Record<string, unknown> };
+    body.plugins = { ...(body.plugins ?? {}), 'other@mike-maps': [] };
+    fs.writeFileSync(file, JSON.stringify(body));
+    const lines: string[] = [];
+    rig.d.out = (l) => lines.push(l);
+    await retireMac(rig.d, { yes: false, dropShortcutToken: false });
+    assert.ok(lines.some((l) => l.includes('Keep the mike-maps marketplace') && l.includes('other@mike-maps')));
+    await retireMac(rig.d, YES);
+    assert.ok(rig.calls.some((c) => c.includes('plugin uninstall')));
+    assert.ok(!rig.calls.some((c) => c.includes('marketplace remove')));
+  });
+});
+
 describe('retireMac refusals', () => {
   afterEach(restoreRoot);
 

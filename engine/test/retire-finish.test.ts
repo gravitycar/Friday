@@ -220,6 +220,32 @@ describe('finishRetirement after the merge', () => {
   });
 });
 
+describe('finish after a resumed mac step', () => {
+  afterEach(restoreRoot);
+
+  it('no longer refuses and every check except the skipped Bartleby one passes', async () => {
+    const rig = makeRig();
+    writeReport('ready', '- [x] done');
+    const { origin } = await initMapsRepo(rig);
+    await retireMac(rig.d, YES);
+    const state = await loadState();
+    assert.ok(state);
+    delete state.steps.mac;
+    await saveState(state);
+    fs.mkdirSync(path.join(rig.pocHome, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(rig.pocHome, 'leftover.txt'), 'left behind');
+    await assert.rejects(finishRetirement(rig.d, { yes: true }), /mac step first/);
+    await retireMac(rig.d, YES);
+    await mergeRemoval(rig, origin, true);
+    const results = await finishRetirement(rig.d, { yes: true });
+    assert.deepEqual(
+      results.filter((r) => !r.pass).map((r) => r.id),
+      ['bartleby'],
+    );
+    assert.ok((await loadState())?.steps.finish);
+  });
+});
+
 describe('full retirement on a fake home', () => {
   afterEach(restoreRoot);
 

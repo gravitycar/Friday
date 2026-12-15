@@ -20,7 +20,8 @@ export interface PocInventory {
   plists: { label: string; file: string }[];
   loaded: string[];
   swiftbar: { dir: string | null; fridayFiles: string[]; otherFiles: string[] };
-  plugin: { installed: boolean; marketplaceOnlyFriday: boolean; dataDirs: string[] };
+  unsetSwiftbarDir: boolean;
+  plugin: { installed: boolean; marketplaceOnlyFriday: boolean; otherMikeMapsPlugins: string[]; dataDirs: string[] };
   clones: string[];
   worktrees: { clone: string; path: string }[];
   liveLocks: { file: string; pid: number }[];
@@ -61,8 +62,9 @@ export async function isFridayFile(file: string, mapsRoot: string): Promise<bool
 export async function swiftbarDir(d: RetireDeps): Promise<string | null> {
   const r = await d.run('defaults', ['read', SWIFTBAR_DOMAIN, 'PluginDirectory']);
   if (r.code !== 0) return null;
-  const dir = r.stdout.trim();
-  return dir === '' ? null : dir;
+  const raw = r.stdout.trim();
+  if (raw === '') return null;
+  return path.resolve(raw === '~' || raw.startsWith('~/') ? path.join(d.home, raw.slice(1)) : raw);
 }
 
 async function pocHomeOf(d: RetireDeps, plists: { file: string }[]): Promise<string | null> {
@@ -134,9 +136,13 @@ export async function inventoryPoc(d: RetireDeps, state: RetireState | null): Pr
 
   const installedFile = path.join(claudeDir(d.home), 'plugins', 'installed_plugins.json');
   let installed = false;
+  const otherMikeMapsPlugins: string[] = [];
   if (await exists(installedFile)) {
     const body = (await readJson(installedFile)) as { plugins?: Record<string, unknown> } & Record<string, unknown>;
     installed = PLUGIN_KEY in (body.plugins ?? {}) || PLUGIN_KEY in body;
+    for (const key of new Set([...Object.keys(body.plugins ?? {}), ...Object.keys(body)])) {
+      if (key.endsWith('@mike-maps') && key !== PLUGIN_KEY) otherMikeMapsPlugins.push(key);
+    }
   }
   const market = await marketplaceListsFriday(mapsRoot);
   const dataDirs: string[] = [];
@@ -191,7 +197,17 @@ export async function inventoryPoc(d: RetireDeps, state: RetireState | null): Pr
     plists,
     loaded,
     swiftbar: { dir, fridayFiles, otherFiles },
-    plugin: { installed, marketplaceOnlyFriday: market !== 'other', dataDirs },
+    unsetSwiftbarDir:
+      dir !== null &&
+      pocHome !== null &&
+      otherFiles.length === 0 &&
+      (await real(dir)) === (await real(path.join(pocHome, 'swiftbar'))),
+    plugin: {
+      installed,
+      marketplaceOnlyFriday: market !== 'other' && otherMikeMapsPlugins.length === 0,
+      otherMikeMapsPlugins,
+      dataDirs,
+    },
     clones,
     worktrees,
     liveLocks,

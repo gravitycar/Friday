@@ -137,6 +137,13 @@ describe('checkRetired fails each check on its own', () => {
     assert.match(why, /x\.sh/);
   });
 
+  it('swiftbar: fails when PluginDirectory names a folder that no longer exists', async () => {
+    const why = await only('swiftbar', (rig) => {
+      rig.sys.swiftbarDir = path.join(rig.home, 'gone');
+    });
+    assert.match(why, /no longer exists/);
+  });
+
   it('swiftbar: passes with another plugin in the folder', async () => {
     const rig = await retired();
     const dir = path.join(rig.home, 'sb');
