@@ -185,6 +185,33 @@ describe('attemptRebases and stacked merge requests', () => {
     for (const r of applied.recorded) assert.equal(s.store.tasks.get(r.task.handle).status, 'done-auto');
   });
 
+  it('does not rebase a dependent again for the same head after it waited a cycle and its child closed', async () => {
+    const s = setup(stacked());
+    const A = `${ION}!1`;
+    const B = `${ION}!2`;
+    detailSteps(s.state, A, [{}, {}]);
+    detailSteps(s.state, B, [{}, {}]);
+    await runRebases(s);
+    assert.deepEqual(s.state.rebasePuts, [A]);
+    const parentA = s.store.tasks.openFor('rebases', A);
+    assert.ok(parentA);
+    const childA = s.store.tasks.children(parentA.handle)[0];
+    assert.ok(childA);
+    s.store.tasks.close(childA.handle, 'done');
+    assert.equal(s.store.tasks.openFor('rebases', A), undefined);
+    await runRebases(s);
+    assert.deepEqual(s.state.rebasePuts, [A, B]);
+    const parentB = s.store.tasks.openFor('rebases', B);
+    assert.ok(parentB);
+    const childB = s.store.tasks.children(parentB.handle)[0];
+    assert.ok(childB);
+    s.store.tasks.close(childB.handle, 'done');
+    const third = await runRebases(s);
+    assert.equal(third.applied.recorded.length, 0);
+    assert.deepEqual(s.state.rebasePuts, [A, B]);
+    assert.equal(s.store.tasks.listOpen('rebases').length, 0);
+  });
+
   it('attempts a child at once when its parent has no open task', async () => {
     const s = setup([mr(1, { source_branch: 'feat-a' }), conflicting(2, { target_branch: 'feat-a' })]);
     detailSteps(s.state, `${ION}!2`, [{}, { sha: SHA_NEW }]);
@@ -247,6 +274,26 @@ describe('attemptRebases failures', () => {
     assert.equal(t?.status, 'new');
   });
 
+  it('does not rebase the same head again after a retried task finishes', async () => {
+    const s = setup([conflicting(5)]);
+    detailSteps(s.state, REF5, ['throw', {}, {}]);
+    await assert.rejects(runRebases(s), /GitLab 500/);
+    assert.equal(s.store.tasks.openFor('rebases', REF5)?.status, 'new');
+    const second = await runRebases(s);
+    assert.equal(second.applied.recorded.length, 1);
+    assert.deepEqual(s.state.rebasePuts, [REF5]);
+    const parent = s.store.tasks.get(second.applied.recorded[0]?.task.handle ?? '');
+    const child = s.store.tasks.children(parent.handle)[0];
+    assert.ok(child);
+    s.store.tasks.close(child.handle, 'done');
+    assert.equal(s.store.tasks.listOpen('rebases').length, 0);
+    const third = await runRebases(s);
+    assert.equal(third.applied.recorded.length, 0);
+    assert.equal(third.applied.unchanged, 1);
+    assert.deepEqual(s.state.rebasePuts, [REF5]);
+    assert.equal(s.store.tasks.listOpen('rebases').length, 0);
+  });
+
   it('requeues started tasks and rethrows when the cycle is aborted during polling', async () => {
     const controller = new AbortController();
     const s = setup([conflicting(5)], 'live', controller.signal);
@@ -256,6 +303,23 @@ describe('attemptRebases failures', () => {
     const t = s.store.tasks.openFor('rebases', REF5);
     assert.equal(t?.status, 'new');
     assert.match(t?.notes ?? '', /interrupted; it tries again on the next cycle/);
+  });
+
+  it('retries a task requeued by an abort on the next cycle and then leaves that head alone', async () => {
+    const controller = new AbortController();
+    const s = setup([conflicting(5)], 'live', controller.signal);
+    detailSteps(s.state, REF5, [{}, {}, { sha: SHA_NEW }]);
+    const sleeper = instantSleep(() => controller.abort());
+    await assert.rejects(runRebases(s, sleeper.sleep));
+    assert.equal(s.store.tasks.openFor('rebases', REF5)?.status, 'new');
+    const next = rebasesCtx({ fake: s.fake, store: s.store });
+    const second = await runRebases(next);
+    assert.equal(second.applied.recorded.length, 1);
+    assert.equal(s.store.tasks.listOpen('rebases').length, 0);
+    assert.deepEqual(s.state.rebasePuts, [REF5, REF5]);
+    const third = await runRebases(next);
+    assert.equal(third.applied.recorded.length, 0);
+    assert.deepEqual(s.state.rebasePuts, [REF5, REF5]);
   });
 
   it('starts nothing when the cycle was already aborted', async () => {

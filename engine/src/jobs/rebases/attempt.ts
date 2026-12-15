@@ -68,6 +68,7 @@ export async function attemptRebases(
     store.tasks.markInProgress(t.handle);
     const values = promptValues(t);
     const lastSeen = values['last_seen_sha'] ?? '';
+    store.handled.mark('rebases', `seen:${t.ref}`, lastSeen);
     const outcome = await ctx.gate.request(
       { task: t.handle, runId: null, origin: 'engine' },
       { action: 'rebase_mr', ref: t.ref },
