@@ -26,22 +26,7 @@ chmod 0440 "$SUDOERS.new"
 visudo -cf "$SUDOERS.new"
 mv -f "$SUDOERS.new" "$SUDOERS"
 
-install -d -o root -g root -m 0755 "$ROOT"
-chmod g-s "$ROOT"
-install -d -o "$OWNER" -g "$OWNER" -m 0755 "$ROOT/bin" "$ROOT/toolchains" "$ROOT/etc"
-install -d -o "$OWNER" -g "$QW" -m 0750 "$ROOT/env" "$ROOT/runs"
-install -d -o "$QW" -g "$QW" -m 2770 "$ROOT/work"
-
-for t in bin toolchains etc; do
-  chown -hR "$OWNER:$OWNER" "$ROOT/$t"
-  chmod -R go-w "$ROOT/$t"
-  find "$ROOT/$t" -type d -exec chmod g-s {} +
-done
-for t in env runs; do
-  chown -hR "$OWNER:$QW" "$ROOT/$t"
-  chmod -R go-w,o-rwx "$ROOT/$t"
-  find "$ROOT/$t" -type d -exec chmod g-s {} +
-done
+bash "$(dirname "$0")/secure-quickwin-trees.sh" --root "$ROOT" --owner "$OWNER" --worker "$QW"
 chmod 0750 "/home/$QW"
 
 touch /etc/cron.deny

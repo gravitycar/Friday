@@ -21,6 +21,10 @@ sudo -n bash "$STAGE/setup-quickwin-user.sh" < /dev/null
 for f in "$STAGE"/bin/*; do
   install -m 0755 "$f" /srv/quickwin/bin/
 done
+if [ -L /srv/quickwin/bin/audit ] || { [ -e /srv/quickwin/bin/audit ] && [ ! -O /srv/quickwin/bin/audit ]; }; then
+  echo "provision-remote: /srv/quickwin/bin/audit is a symlink or not owned by $(id -un)" >&2
+  exit 1
+fi
 install -d -m 0755 /srv/quickwin/bin/audit
 for f in "$STAGE"/audit/*; do
   install -m 0644 "$f" /srv/quickwin/bin/audit/

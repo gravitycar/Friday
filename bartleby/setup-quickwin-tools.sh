@@ -28,22 +28,27 @@ CLAUDE_BIN=/srv/quickwin/toolchains/claude/bin/claude
 GITCONFIG=/srv/quickwin/etc/gitconfig
 
 copy_toolchain() {
-  local src=$1 dest=$2
+  local src=$1 dest=$2 rel=$3
   [ -d "$src" ] || { echo "setup-quickwin-tools: missing $src (install it with asdf first)" >&2; exit 1; }
+  if [ -x "$dest/$rel" ] && cmp -s "$src/$rel" "$dest/$rel"; then return 0; fi
   rm -rf "$dest.new"
   cp -a "$src" "$dest.new"
   chmod -R go-w "$dest.new"
+  rm -rf "$dest"
   mv "$dest.new" "$dest"
 }
 
-[ -x "$NODE_DIR/bin/node" ] || copy_toolchain "$HOME/.asdf/installs/nodejs/22.23.4" "$NODE_DIR"
-[ -x "$GO_DIR/bin/go" ] || copy_toolchain "$HOME/.asdf/installs/golang/1.26.10/go" "$GO_DIR"
+copy_toolchain "$HOME/.asdf/installs/nodejs/22.23.4" "$NODE_DIR" bin/node
+copy_toolchain "$HOME/.asdf/installs/golang/1.26.10/go" "$GO_DIR" bin/go
 "$NODE_DIR/bin/node" --version
 "$GO_DIR/bin/go" version
 
 PATH="$NODE_DIR/bin:$PATH" "$NODE_DIR/bin/corepack" enable --install-directory "$NODE_DIR/bin"
 
 command -v claude >/dev/null 2>&1 || { echo "setup-quickwin-tools: claude is not installed for $(id -un)" >&2; exit 1; }
+for d in /srv/quickwin/toolchains/claude /srv/quickwin/toolchains/claude/bin; do
+  [ ! -L "$d" ] || { echo "setup-quickwin-tools: $d is a symlink" >&2; exit 1; }
+done
 src=$(readlink -f "$(command -v claude)")
 install -D -m 0755 "$src" "$CLAUDE_BIN.new"
 mv -f "$CLAUDE_BIN.new" "$CLAUDE_BIN"
