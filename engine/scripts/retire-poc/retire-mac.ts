@@ -81,6 +81,20 @@ async function checkPocHome(d: RetireDeps, inv: PocInventory, prior: RetireState
   }
 }
 
+const archiveHasDb = (stamp: string): Promise<boolean> =>
+  exists(path.join(appSupportDir(), 'poc-archive', stamp, 'state.db'));
+
+async function archiveStamp(d: RetireDeps, prior: RetireState | null, folderHasDb: boolean): Promise<string> {
+  if (prior !== null && !(folderHasDb && (await archiveHasDb(prior.stamp)))) return prior.stamp;
+  let when = d.now();
+  let stamp = stampOf(when);
+  while (await archiveHasDb(stamp)) {
+    when = new Date(when.getTime() + 60_000);
+    stamp = stampOf(when);
+  }
+  return stamp;
+}
+
 async function claude(d: RetireDeps, args: string[]): Promise<void> {
   const bin = d.service().claudeBin;
   if (bin === null) throw new RetireRefusedError('Claude Code was not found on PATH.');
@@ -135,7 +149,8 @@ export async function retireMac(
     return inv;
   }
 
-  const stamp = prior?.stamp ?? stampOf(d.now());
+  const folderHasDb = inv.pocHome !== null && (await exists(path.join(inv.pocHome, 'state.db')));
+  const stamp = await archiveStamp(d, prior, folderHasDb);
   const state: RetireState = {
     version: 1,
     stamp,
@@ -182,7 +197,7 @@ export async function retireMac(
     ensureDir(path.dirname(archive));
     await fs.mkdir(archive, { recursive: true, mode: 0o700 });
     await fs.chmod(archive, 0o700);
-    if (await exists(path.join(inv.pocHome, 'state.db'))) {
+    if (folderHasDb) {
       for (const name of ['state.db', 'state.db-wal', 'state.db-shm', 'config.json', 'logs']) {
         const src = path.join(inv.pocHome, name);
         if (await exists(src)) await fs.cp(src, path.join(archive, name), { recursive: true });

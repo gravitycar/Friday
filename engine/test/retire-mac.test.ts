@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { appSupportDir } from '../src/paths.js';
 import { loadState, statePath } from '../scripts/retire-poc/deps.js';
+import { checkRetired } from '../scripts/retire-poc/check.js';
 import { describePlan, retireMac, RetireRefusedError } from '../scripts/retire-poc/retire-mac.js';
 import {
   makeRig,
@@ -253,6 +254,78 @@ describe('retireMac resuming a partial removal', () => {
     assert.ok(state);
     fs.rmSync(path.join(appSupportDir(), 'poc-archive', state.stamp, 'state.db'));
     await assert.rejects(retireMac(rig.d, YES), /holds no state\.db/);
+  });
+});
+
+describe('retireMac when state.db comes back after a finished run', () => {
+  afterEach(restoreRoot);
+
+  it('archives under a new stamp and leaves the first archive untouched', async () => {
+    const rig = ready();
+    await retireMac(rig.d, YES);
+    const first = await loadState();
+    assert.ok(first);
+    const firstDir = path.join(appSupportDir(), 'poc-archive', first.stamp);
+    const before = snapshotFiles(firstDir).map((f) => [f, fs.readFileSync(f).toString('hex')]);
+    fs.mkdirSync(path.join(rig.pocHome, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(rig.pocHome, 'state.db'), 'new history');
+    fs.writeFileSync(path.join(rig.pocHome, 'config.json'), '{"projects":[]}');
+    await retireMac(rig.d, YES);
+    const second = await loadState();
+    assert.ok(second);
+    assert.notEqual(second.stamp, first.stamp);
+    assert.deepEqual(
+      snapshotFiles(firstDir).map((f) => [f, fs.readFileSync(f).toString('hex')]),
+      before,
+    );
+    const secondDir = path.join(appSupportDir(), 'poc-archive', second.stamp);
+    assert.equal(fs.readFileSync(path.join(secondDir, 'state.db'), 'utf8'), 'new history');
+    assert.ok(!fs.existsSync(rig.pocHome));
+    assert.ok(second.steps.mac);
+    const results = await checkRetired(rig.d, { bartleby: false });
+    assert.equal(results.find((c) => c.id === 'poc-home')?.pass, true);
+  });
+
+  it('keeps both earlier archives byte-identical on a third run in the same minute', async () => {
+    const rig = ready();
+    const archiveRoot = path.join(appSupportDir(), 'poc-archive');
+    const dump = (dir: string): string[][] => snapshotFiles(dir).map((f) => [f, fs.readFileSync(f).toString('hex')]);
+    const comeBack = (text: string): void => {
+      fs.mkdirSync(path.join(rig.pocHome, 'logs'), { recursive: true });
+      fs.writeFileSync(path.join(rig.pocHome, 'state.db'), text);
+      fs.writeFileSync(path.join(rig.pocHome, 'config.json'), '{"projects":[]}');
+    };
+    await retireMac(rig.d, YES);
+    const first = await loadState();
+    assert.ok(first);
+    comeBack('second history');
+    await retireMac(rig.d, YES);
+    const second = await loadState();
+    assert.ok(second);
+    const firstBefore = dump(path.join(archiveRoot, first.stamp));
+    const secondBefore = dump(path.join(archiveRoot, second.stamp));
+    comeBack('third history');
+    await retireMac(rig.d, YES);
+    const third = await loadState();
+    assert.ok(third);
+    assert.equal(new Set([first.stamp, second.stamp, third.stamp]).size, 3);
+    assert.deepEqual(dump(path.join(archiveRoot, first.stamp)), firstBefore);
+    assert.deepEqual(dump(path.join(archiveRoot, second.stamp)), secondBefore);
+    assert.equal(fs.readFileSync(path.join(archiveRoot, third.stamp, 'state.db'), 'utf8'), 'third history');
+    assert.ok(!fs.existsSync(rig.pocHome));
+  });
+
+  it('gives each run in the same minute a different stamp, stepped forward one minute at a time', async () => {
+    const rig = ready();
+    await retireMac(rig.d, YES);
+    const first = await loadState();
+    assert.ok(first);
+    assert.equal(first.stamp, '202612151200');
+    fs.mkdirSync(rig.pocHome, { recursive: true });
+    fs.writeFileSync(path.join(rig.pocHome, 'state.db'), 'again');
+    fs.writeFileSync(path.join(rig.pocHome, 'config.json'), '{"projects":[]}');
+    await retireMac(rig.d, YES);
+    assert.equal((await loadState())?.stamp, '202612151201');
   });
 });
 
