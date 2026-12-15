@@ -27,7 +27,10 @@ export default tseslint.config(
       ],
     },
   },
-  { files: ['src/exec.ts', 'src/guard/merge-guard.ts'], rules: { 'no-restricted-imports': 'off' } },
+  {
+    files: ['src/exec.ts', 'src/guard/merge-guard.ts', 'src/bartleby/ownership-audit.ts'],
+    rules: { 'no-restricted-imports': 'off' },
+  },
   { files: ['test/**/*.ts'], rules: { 'no-console': 'off', '@typescript-eslint/no-floating-promises': 'off' } },
   prettier,
 );
