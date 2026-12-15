@@ -463,6 +463,11 @@ function intOf(text: string, what: string): number {
   return n;
 }
 
+export function crontabSpoolPath(user: string): string {
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error(`not a usable user name for a crontab path: ${user}`);
+  return `/var/spool/cron/crontabs/${user}`;
+}
+
 export function realProbe(): AuditProbe {
   return {
     principal(user) {
@@ -517,10 +522,11 @@ export function realProbe(): AuditProbe {
       }
     },
     hasCrontab(user) {
-      const r = spawn('sudo', ['-n', 'crontab', '-l', '-u', user]);
+      const file = crontabSpoolPath(user);
+      const r = spawn('sudo', ['-n', 'test', '-e', file]);
       if (r.status === 0) return true;
-      if (/no crontab for/.test(r.stderr)) return false;
-      throw new Error(`crontab -l -u ${user} failed: ${r.stderr.trim()}`);
+      if (r.status === 1 && r.stderr.trim() === '') return false;
+      throw new Error(`sudo test -e ${file} failed: ${r.stderr.trim()}`);
     },
     secretFile(p) {
       const r = spawn('sudo', ['-n', 'stat', '-c', '%U %a', p]);

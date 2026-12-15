@@ -45,6 +45,6 @@ bash "$STAGE/setup-quickwin-repos.sh" < /dev/null
 status=0
 bash /srv/quickwin/bin/ownership-audit.sh < /dev/null || status=$?
 if [ "$status" -ne 0 ]; then
-  echo "provision-remote: the audit exited $status. A fresh machine fails it until both tokens are installed (install-quickwin-secrets.sh)." >&2
+  echo "provision-remote: the ownership audit failed (exit $status); see its findings above. One possible cause on a fresh machine is that the tokens are not installed yet (install-quickwin-secrets.sh)." >&2
 fi
 exit "$status"

@@ -8,6 +8,7 @@ import {
   type Finding,
   type FsNode,
   type Principal,
+  crontabSpoolPath,
   formatReport,
   main,
   runAudit,
@@ -212,6 +213,16 @@ describe('runAudit', () => {
 
   it('flags a crontab', () => {
     assert.ok(has(runAudit(cleanFs(), cleanProbe({ hasCrontab: () => true }), idle), 'worker-cron'));
+  });
+
+  it('builds the crontab spool path from a valid user name', () => {
+    assert.equal(crontabSpoolPath('quickwin'), '/var/spool/cron/crontabs/quickwin');
+  });
+
+  it('refuses a user name that could escape the spool directory', () => {
+    for (const bad of ['', '../root', 'a/b', 'quick win', 'Quick', '-x']) {
+      assert.throws(() => crontabSpoolPath(bad), /not a usable user name/);
+    }
   });
 
   it('flags a token file with a loose mode or a missing file', () => {
