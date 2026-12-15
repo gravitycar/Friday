@@ -27,16 +27,15 @@ import Testing
     }
 
     private func tick(_ rig: Rig) async {
-        let before = rig.loop.tickCount
+        let before = await rig.hold.arrivals
         await rig.hold.release()
-        await settle { rig.loop.tickCount > before }
-        try? await Task.sleep(for: .milliseconds(30))
+        await settle { await rig.hold.arrivals > before }
     }
 
     @Test func nothingIsRequestedWhileTheWindowIsClosed() async throws {
         let made = try rig()
         made.loop.start()
-        await settle { made.loop.tickCount >= 1 }
+        await settle { await made.hold.arrivals >= 1 }
         await tick(made)
         await tick(made)
         #expect(made.router.requests.isEmpty)
@@ -62,11 +61,15 @@ import Testing
         made.loop.start()
         await settle { await made.hold.arrivals >= 1 }
         made.model.activate()
-        await settle { made.router.count(of: "settings.get") == 1 }
+        await settle { !made.loop.isTicking && made.loop.tickCount == 2 }
+        #expect(made.router.count(of: "jobs.list") == 1)
+        #expect(made.router.count(of: "settings.get") == 1)
         await tick(made)
+        #expect(made.loop.tickCount == 3)
         #expect(made.router.count(of: "jobs.list") == 2)
         #expect(made.router.count(of: "settings.get") == 2)
         await tick(made)
+        #expect(made.loop.tickCount == 4)
         #expect(made.router.count(of: "jobs.list") == 3)
         #expect(made.router.count(of: "settings.get") == 3)
         made.loop.stop()
@@ -76,7 +79,7 @@ import Testing
     @Test func closingTheWindowClearsDraftsAndStopsRequests() async throws {
         let made = try rig()
         made.loop.start()
-        await settle { made.loop.tickCount >= 1 }
+        await settle { await made.hold.arrivals >= 1 }
         made.model.activate()
         await settle { made.router.count(of: "settings.get") == 1 }
         made.model.jobs.edit(JobFieldKey(job: .reviews, field: .schedule), text: "0 8 1-5")

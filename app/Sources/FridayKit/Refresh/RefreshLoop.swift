@@ -12,7 +12,7 @@ public final class RefreshLoop {
     private let sleep: Sleeper
     private var refreshers: [@MainActor @Sendable () async -> Void] = []
     private var loop: Task<Void, Never>?
-    private var isTicking = false
+    private(set) var isTicking = false
     private var pending = false
 
     public init(
