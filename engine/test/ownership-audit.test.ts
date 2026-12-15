@@ -26,6 +26,7 @@ function node(uid: number, gid: number, mode: number, kind: FsNode['kind'] = 'fi
 class FakeFs implements AuditFs {
   readonly nodes = new Map<string, FsNode>();
   readonly links = new Map<string, string>();
+  readonly targetText = new Map<string, string>();
 
   put(p: string, n: FsNode): this {
     this.nodes.set(p, n);
@@ -45,6 +46,9 @@ class FakeFs implements AuditFs {
     }
     return [...names];
   }
+  readlink(p: string): string | null {
+    return this.targetText.get(p) ?? this.links.get(p) ?? null;
+  }
   realpath(p: string): string | null {
     return this.links.get(p) ?? (this.nodes.has(p) ? p : null);
   }
@@ -57,7 +61,7 @@ function cleanFs(): FakeFs {
     .dir('/srv/quickwin/toolchains', 1000, 1000)
     .dir('/srv/quickwin/etc', 1000, 1000);
   f.dir('/srv/quickwin/env', 1000, 1001, 0o750).dir('/srv/quickwin/runs', 1000, 1001, 0o750);
-  f.dir('/home/mike', 1000, 1000, 0o750);
+  f.dir('/home/mike', 1000, 1000, 0o755);
   f.put('/srv/quickwin/etc/gitconfig', node(1000, 1000, 0o644));
   f.put('/home/mike/.gitconfig', node(1000, 1000, 0o644));
   f.put('/home/mike/.bashrc', node(1000, 1000, 0o644));
@@ -148,12 +152,88 @@ describe('runAudit', () => {
   });
 
   it('flags a dangling symlink in a tree', () => {
+    const f = cleanFs()
+      .dir('/srv/quickwin/work', 1001, 1001, 0o755)
+      .put('/srv/quickwin/bin/gone', node(1000, 1000, 0o777, 'symlink'));
+    f.targetText.set('/srv/quickwin/bin/gone', '../work/new/thing');
+    f.realpath = (p) => (p === '/srv/quickwin/bin/gone' ? null : f.nodes.has(p) ? p : null);
+    const r = runAudit(f, cleanProbe(), idle);
+    const hit = r.find((x) => x.rule === 'symlink-escape' && x.path === '/srv/quickwin/bin/gone');
+    assert.ok(hit);
+    assert.match(hit.detail, /can create its target \/srv\/quickwin\/work\/new\/thing through \/srv\/quickwin\/work/);
+  });
+
+  it('does not fail a dangling symlink whose target the worker cannot create', () => {
     const f = cleanFs().put('/srv/quickwin/bin/gone', node(1000, 1000, 0o777, 'symlink'));
-    f.links.set('/srv/quickwin/bin/gone', '/nowhere');
-    f.nodes.delete('/nowhere');
-    const links = f.links;
-    f.realpath = (p) => (links.get(p) === '/nowhere' ? null : (links.get(p) ?? (f.nodes.has(p) ? p : null)));
-    assert.ok(has(runAudit(f, cleanProbe(), idle), 'symlink-escape', '/srv/quickwin/bin/gone'));
+    f.targetText.set('/srv/quickwin/bin/gone', '/nowhere/x');
+    f.realpath = (p) => (p === '/srv/quickwin/bin/gone' ? null : f.nodes.has(p) ? p : null);
+    assert.deepEqual(runAudit(f, cleanProbe(), idle), []);
+  });
+
+  it('does not fail a dangling symlink whose nearest existing folder is unreachable', () => {
+    const f = cleanFs()
+      .dir('/home/mike', 1000, 1000, 0o750)
+      .dir('/home/mike/snap', 1000, 1000, 0o777)
+      .put('/home/mike/snap/cur', node(1000, 1000, 0o777, 'symlink'));
+    f.targetText.set('/home/mike/snap/cur', '12/gone');
+    f.realpath = (p) => (p === '/home/mike/snap/cur' ? null : f.nodes.has(p) ? p : null);
+    const r = runAudit(f, cleanProbe(), idle);
+    assert.ok(!r.some((x) => x.severity === 'fail'));
+    assert.ok(has(r, 'unreachable-writable', '/home/mike'));
+  });
+
+  it('warns, not fails, for a world-writable file under a home the worker cannot enter', () => {
+    const f = cleanFs()
+      .dir('/home/mike', 1000, 1000, 0o750)
+      .put('/home/mike/.bashrc', node(1000, 1000, 0o666));
+    const r = runAudit(f, cleanProbe(), idle);
+    assert.deepEqual(rules(r), ['warn:unreachable-writable']);
+    assert.equal(r[0]?.path, '/home/mike');
+    assert.match(r[0]?.detail ?? '', /world-writable, but quickwin cannot reach it \(\/home\/mike blocks it\)/);
+  });
+
+  it('fails the same file when the home is world-searchable', () => {
+    const f = cleanFs().put('/home/mike/.bashrc', node(1000, 1000, 0o666));
+    assert.ok(has(runAudit(f, cleanProbe(), idle), 'writable-by-worker', '/home/mike/.bashrc'));
+  });
+
+  it('fails when an ancestor is traversable through a group the worker is in', () => {
+    const f = cleanFs()
+      .dir('/home/mike', 1000, 1001, 0o750)
+      .put('/home/mike/.bashrc', node(1000, 1000, 0o666));
+    assert.ok(has(runAudit(f, cleanProbe(), idle), 'writable-by-worker', '/home/mike/.bashrc'));
+  });
+
+  it('treats an ancestor with an ACL as reachable', () => {
+    const f = cleanFs()
+      .dir('/home/mike', 1000, 1000, 0o750)
+      .put('/home/mike/.bashrc', node(1000, 1000, 0o666));
+    const probe = cleanProbe({ aclPaths: (r) => (r === '/home/mike' ? ['/home/mike'] : []) });
+    const r = runAudit(f, probe, idle);
+    assert.ok(has(r, 'writable-by-worker', '/home/mike/.bashrc'));
+    assert.ok(has(r, 'acl-present', '/home/mike'));
+  });
+
+  it('collapses unreachable items into one warning per blocking folder', () => {
+    const f = cleanFs().dir('/home/mike', 1000, 1000, 0o750);
+    for (let i = 0; i < 50; i++) f.put(`/home/mike/f${i}`, node(1000, 1000, 0o777));
+    f.dir('/home/mike/sub', 1000, 1000, 0o777).put('/home/mike/sub/x', node(1000, 1000, 0o777));
+    const r = runAudit(f, cleanProbe(), idle);
+    assert.equal(r.length, 1);
+    assert.equal(r[0]?.severity, 'warn');
+    assert.match(r[0]?.detail ?? '', /52 items, e\.g\. \/home\/mike\/f0/);
+  });
+
+  it('names the topmost blocking folder', () => {
+    const f = cleanFs()
+      .dir('/home/mike', 1000, 1000, 0o750)
+      .dir('/home/mike/a', 1000, 1000, 0o700)
+      .put('/home/mike/a/x', node(1000, 1000, 0o777));
+    const r = runAudit(f, cleanProbe(), idle);
+    assert.deepEqual(
+      r.map((x) => x.path),
+      ['/home/mike'],
+    );
   });
 
   it('flags a PATH symlink whose target the worker can write, naming the target', () => {

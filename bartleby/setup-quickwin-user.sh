@@ -15,7 +15,9 @@ if ! id "$QW" >/dev/null 2>&1; then
   adduser --disabled-password --gecos "Friday quick-win worker" --shell /bin/bash "$QW"
 fi
 
-for g in sudo admin wheel adm docker lxd libvirt disk shadow "$OWNER"; do
+OWNER_GROUPS=$(id -nG "$OWNER")
+for g in sudo admin wheel adm docker lxd libvirt disk shadow users "$OWNER" $OWNER_GROUPS; do
+  [ "$g" = "$QW" ] && continue
   gpasswd -d "$QW" "$g" >/dev/null 2>&1 || true
 done
 usermod -aG "$QW" "$OWNER"

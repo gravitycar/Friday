@@ -29,6 +29,7 @@ export interface AuditFs {
   lstat(p: string): FsNode | null;
   readdir(p: string): string[];
   realpath(p: string): string | null;
+  readlink(p: string): string | null;
 }
 export interface AuditProbe {
   principal(user: string): Principal;
@@ -49,6 +50,7 @@ export type AuditRule =
   | 'writable-by-worker'
   | 'unexpected-owner'
   | 'acl-present'
+  | 'unreachable-writable'
   | 'symlink-escape'
   | 'privileged-group'
   | 'shared-group'
@@ -94,11 +96,28 @@ export const PRIVILEGED_GROUPS = [
 const S_IWUSR = 0o200;
 const S_IWGRP = 0o020;
 const S_IWOTH = 0o002;
+const S_IXUSR = 0o100;
+const S_IXGRP = 0o010;
+const S_IXOTH = 0o001;
+const MAX_LINK_HOPS = 8;
 
 export function writableBy(n: FsNode, p: Principal): boolean {
   if (n.uid === p.uid && (n.mode & S_IWUSR) !== 0) return true;
   if (p.gids.includes(n.gid) && (n.mode & S_IWGRP) !== 0) return true;
   return (n.mode & S_IWOTH) !== 0;
+}
+
+export function searchableBy(n: FsNode, p: Principal): boolean {
+  if (p.uid === 0) return true;
+  if (n.uid === p.uid) return (n.mode & S_IXUSR) !== 0;
+  if (p.gids.includes(n.gid)) return (n.mode & S_IXGRP) !== 0;
+  return (n.mode & S_IXOTH) !== 0;
+}
+
+interface Unreachable {
+  count: number;
+  sample: string;
+  world: boolean;
 }
 
 function ancestorsOf(p: string): string[] {
@@ -133,6 +152,10 @@ class Audit {
   private readonly worker: Principal;
   private readonly owner: Principal;
   private readonly targets = new Set<string>();
+  private readonly aclPaths = new Set<string>();
+  private readonly blockers = new Map<string, string | null>();
+  private readonly unreachable = new Map<string, Unreachable>();
+  private readonly unreachableSeen = new Set<string>();
 
   constructor(
     private readonly fs: AuditFs,
@@ -146,6 +169,7 @@ class Audit {
   run(): Finding[] {
     const ownedRoots = OWNED_TREES.map((k) => BARTLEBY_LAYOUT[k] as string);
     const homeRoot = BARTLEBY_LAYOUT.ownerHome as string;
+    this.loadAcls([...ownedRoots, homeRoot]);
 
     for (const root of ownedRoots) {
       const node = this.fs.lstat(root);
@@ -162,18 +186,75 @@ class Audit {
     this.checkPath();
     this.checkGitConfig();
     this.checkAncestors();
-    this.checkAcls([...ownedRoots, homeRoot]);
+    this.checkAcls();
     this.checkGroundTruth();
     this.checkAccounts();
     this.checkSecrets();
     this.checkIdle();
     this.checkPocLeftovers();
+    this.reportUnreachable();
     return this.out.findings;
+  }
+
+  private loadAcls(roots: string[]): void {
+    for (const root of roots) {
+      if (!this.fs.lstat(root)) continue;
+      for (const p of this.probe.aclPaths(root)) this.aclPaths.add(p);
+    }
+  }
+
+  private traversable(dir: string): boolean {
+    const node = this.fs.lstat(dir);
+    if (!node || node.kind !== 'dir') return true;
+    if (this.aclPaths.has(dir)) return true;
+    return searchableBy(node, this.worker);
+  }
+
+  private blockerOf(p: string): string | null {
+    const dir = path.posix.dirname(p);
+    if (dir === p) return null;
+    const cached = this.blockers.get(dir);
+    if (cached !== undefined) return cached;
+    const above = this.blockerOf(dir);
+    const result = above !== null ? above : this.traversable(dir) ? null : dir;
+    this.blockers.set(dir, result);
+    return result;
+  }
+
+  private reachableWritable(p: string, node: FsNode): boolean {
+    if (!writableBy(node, this.worker)) return false;
+    const blocker = this.blockerOf(p);
+    if (blocker === null) return true;
+    if (!this.unreachableSeen.has(p)) {
+      this.unreachableSeen.add(p);
+      const world = (node.mode & S_IWOTH) !== 0;
+      const prev = this.unreachable.get(blocker);
+      if (prev) {
+        prev.count += 1;
+        prev.world = prev.world && world;
+      } else {
+        this.unreachable.set(blocker, { count: 1, sample: p, world });
+      }
+    }
+    return false;
+  }
+
+  private reportUnreachable(): void {
+    for (const [blocker, u] of [...this.unreachable].sort(([a], [b]) => a.localeCompare(b))) {
+      const what = u.world ? 'world-writable' : 'writable';
+      const items = u.count === 1 ? u.sample : `${u.count} items, e.g. ${u.sample}`;
+      this.out.add({
+        severity: 'warn',
+        rule: 'unreachable-writable',
+        path: blocker,
+        detail: `${what}, but ${this.worker.name} cannot reach it (${blocker} blocks it): ${items}`,
+      });
+    }
   }
 
   private checkWritable(p: string, node: FsNode): boolean {
     if (node.kind === 'symlink') return false;
-    if (!writableBy(node, this.worker)) return false;
+    if (!this.reachableWritable(p, node)) return false;
     this.out.add({
       severity: 'fail',
       rule: 'writable-by-worker',
@@ -229,12 +310,12 @@ class Audit {
   private checkSymlink(link: string, rule: 'symlink-escape' | 'writable-by-worker'): void {
     const target = this.fs.realpath(link);
     if (target === null) {
-      this.out.add({ severity: 'fail', rule: 'symlink-escape', path: link, detail: 'symlink cannot be resolved' });
+      this.checkDangling(link, link, 0);
       return;
     }
     for (const q of [target, ...ancestorsOf(target)]) {
       const node = this.fs.lstat(q);
-      if (!node || !writableBy(node, this.worker)) continue;
+      if (!node || !this.reachableWritable(q, node)) continue;
       if (rule === 'symlink-escape') {
         this.out.add({
           severity: 'fail',
@@ -252,6 +333,41 @@ class Audit {
       }
       return;
     }
+  }
+
+  private checkDangling(link: string, at: string, hops: number): void {
+    const text = this.fs.readlink(at);
+    if (text === null || hops >= MAX_LINK_HOPS) {
+      this.out.add({
+        severity: 'fail',
+        rule: 'symlink-escape',
+        path: link,
+        detail: 'symlink cannot be resolved and its target cannot be worked out',
+      });
+      return;
+    }
+    const base = this.fs.realpath(path.posix.dirname(at)) ?? path.posix.dirname(at);
+    const target = path.posix.resolve(base, text);
+    let q = target;
+    let node = this.fs.lstat(q);
+    while (node === null) {
+      const up = path.posix.dirname(q);
+      if (up === q) return;
+      q = up;
+      node = this.fs.lstat(q);
+    }
+    if (node.kind === 'symlink') {
+      this.checkDangling(link, q, hops + 1);
+      return;
+    }
+    if (node.kind !== 'dir') return;
+    if (!this.reachableWritable(q, node)) return;
+    this.out.add({
+      severity: 'fail',
+      rule: 'symlink-escape',
+      path: link,
+      detail: `symlink cannot be resolved, and ${this.worker.name} can create its target ${target} through ${q}`,
+    });
   }
 
   private checkPath(): void {
@@ -307,17 +423,14 @@ class Audit {
     }
   }
 
-  private checkAcls(roots: string[]): void {
-    for (const root of roots) {
-      if (!this.fs.lstat(root)) continue;
-      for (const p of this.probe.aclPaths(root)) {
-        this.out.add({
-          severity: 'fail',
-          rule: 'acl-present',
-          path: p,
-          detail: 'has an extended ACL, which can grant access the mode bits do not show',
-        });
-      }
+  private checkAcls(): void {
+    for (const p of [...this.aclPaths].sort()) {
+      this.out.add({
+        severity: 'fail',
+        rule: 'acl-present',
+        path: p,
+        detail: 'has an extended ACL, which can grant access the mode bits do not show',
+      });
     }
   }
 
@@ -582,6 +695,13 @@ export function realFs(): AuditFs {
     },
     readdir(p) {
       return fs.readdirSync(p);
+    },
+    readlink(p) {
+      try {
+        return fs.readlinkSync(p);
+      } catch {
+        return null;
+      }
     },
     realpath(p) {
       try {
