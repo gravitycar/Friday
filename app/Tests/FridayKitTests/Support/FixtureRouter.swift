@@ -13,6 +13,7 @@ enum FixtureReply: Sendable {
     case error(code: String, message: String, field: String?)
     case silent
     case gated(ReplyGate, JSONValue)
+    case gatedError(ReplyGate, code: String, message: String)
 }
 
 struct RecordedRequest: Sendable {
@@ -78,13 +79,13 @@ final class FixtureRouter: @unchecked Sendable {
         case .gated(let gate, let result):
             gate.wait()
             return .line(Self.success(rid, result))
+        case .gatedError(let gate, let code, let message):
+            gate.wait()
+            return .line(Self.failure(rid, code: code, message: message, field: nil))
         case .ok(let result):
             return .line(Self.success(rid, result))
         case .error(let code, let message, let field):
-            let error: JSONValue = .object([
-                "code": .string(code), "message": .string(message), "field": field.map { .string($0) } ?? .null,
-            ])
-            return .line(Self.encode(["v": .number(1), "rid": rid, "ok": .bool(false), "error": error]))
+            return .line(Self.failure(rid, code: code, message: message, field: field))
         case .fixture(let label):
             guard let response = try? Self.fixtureResponse(label), case .object(var members) = response else {
                 return .line(FakeEngineServer.engineError("bad fixture \(label)"))
@@ -92,6 +93,13 @@ final class FixtureRouter: @unchecked Sendable {
             members["rid"] = rid
             return .line(Self.encode(members))
         }
+    }
+
+    private static func failure(_ rid: JSONValue, code: String, message: String, field: String?) -> String {
+        let error: JSONValue = .object([
+            "code": .string(code), "message": .string(message), "field": field.map { .string($0) } ?? .null,
+        ])
+        return encode(["v": .number(1), "rid": rid, "ok": .bool(false), "error": error])
     }
 
     private static func success(_ rid: JSONValue, _ result: JSONValue) -> String {

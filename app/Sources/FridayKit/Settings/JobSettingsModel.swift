@@ -17,6 +17,8 @@ public final class JobSettingsModel {
     @ObservationIgnored private let opener: any JobFolderOpening
     @ObservationIgnored private let sleep: RefreshLoop.Sleeper
     @ObservationIgnored private var checks: [JobFieldKey: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastGeneration = 0
+    @ObservationIgnored public var checkoutPath: @MainActor () -> String? = { nil }
 
     public init(
         client: EngineClient,
@@ -49,13 +51,17 @@ public final class JobSettingsModel {
     }
 
     public func edit(_ key: JobFieldKey, text: String) {
-        checks[key]?.cancel()
-        checks[key] = nil
         if text == FieldText.value(job(key.job)?.settings, key.field) {
+            if drafts[key]?.state == .saving { return }
+            checks[key]?.cancel()
+            checks[key] = nil
             drafts[key] = nil
             return
         }
-        let generation = (drafts[key]?.generation ?? 0) + 1
+        checks[key]?.cancel()
+        checks[key] = nil
+        lastGeneration += 1
+        let generation = lastGeneration
         drafts[key] = FieldDraft(text: text, state: .editing, generation: generation)
         let change: JobFieldChange
         do {
@@ -135,6 +141,7 @@ public final class JobSettingsModel {
     public func editPrompt(_ job: JobView) {
         openError = nil
         do {
+            try verifyPaths(job)
             try opener.openInEditor(URL(fileURLWithPath: job.jobFile))
         } catch {
             openError = error.message
@@ -144,6 +151,7 @@ public final class JobSettingsModel {
     public func showFolder(_ job: JobView) {
         openError = nil
         do {
+            try verifyPaths(job)
             try opener.showInFinder(URL(fileURLWithPath: job.folder, isDirectory: true))
         } catch {
             openError = error.message
@@ -153,9 +161,28 @@ public final class JobSettingsModel {
     public func clearDrafts() {
         for task in checks.values { task.cancel() }
         checks = [:]
-        drafts = [:]
+        drafts = drafts.filter { $0.value.state == .saving }
         choiceErrors = [:]
         openError = nil
+    }
+
+    private func verifyPaths(_ job: JobView) throws(OpenFailure) {
+        guard let checkout = checkoutPath() else {
+            throw OpenFailure(message: SettingsText.checkoutUnknown)
+        }
+        let folder = Self.resolved(job.folder)
+        let expected = Self.resolved(checkout).appendingPathComponent("jobs", isDirectory: true)
+            .appendingPathComponent(job.key.rawValue, isDirectory: true)
+        let file = Self.resolved(job.jobFile)
+        guard folder.path == expected.path,
+            file.path == folder.appendingPathComponent("job.md").path
+        else {
+            throw OpenFailure(message: SettingsText.outsideJobsFolder(job.key))
+        }
+    }
+
+    private static func resolved(_ path: String) -> URL {
+        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
     }
 
     private func job(_ key: JobKey) -> JobView? {

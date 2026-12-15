@@ -48,6 +48,7 @@ import Testing
         let opener = RecordingOpener()
         let rig = try JobsRig(["jobs.list": [.fixture(SettingsFixtures.allJobs)]])
         let model = JobSettingsModel(client: rig.client, opener: opener, sleep: { _ in })
+        model.checkoutPath = { "/Users/mike/projects/Friday" }
         await model.refresh()
         let view = try #require(model.selectedJob)
         model.editPrompt(view)

@@ -28,6 +28,12 @@ public enum SettingsText {
     public static let engineUnreachable = "Friday could not reach the engine."
     public static let loadFailedHeading = "Friday could not load its settings."
 
+    public static let checkoutUnknown = "Friday does not know its checkout folder yet."
+
+    public static func outsideJobsFolder(_ job: JobKey) -> String {
+        "The engine named a place for \(job.rawValue) that is not inside the jobs folder of the Friday checkout."
+    }
+
     public static func message(for error: any Error) -> String {
         guard let error = error as? EngineClientError else { return String(describing: error) }
         switch error {

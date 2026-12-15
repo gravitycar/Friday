@@ -57,6 +57,7 @@ struct JobsRig {
         server = try FakeEngineServer(reply: router.handler)
         client = fixtureClient(server)
         model = JobSettingsModel(client: client, opener: opener, sleep: sleep)
+        model.checkoutPath = { "/Users/mike/projects/Friday" }
     }
 }
 

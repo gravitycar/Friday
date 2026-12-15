@@ -8,6 +8,7 @@ public final class EngineSettingsModel {
     public private(set) var drafts: [EngineSettingField: FieldDraft] = [:]
 
     @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored private var lastGeneration = 0
     @ObservationIgnored private let checkoutChanged: @MainActor () async -> Void
 
     public init(client: EngineClient, checkoutChanged: @escaping @MainActor () async -> Void) {
@@ -30,10 +31,11 @@ public final class EngineSettingsModel {
 
     public func edit(_ field: EngineSettingField, text: String) {
         if case .loaded(let current) = settings, FieldText.value(current, field) == text {
-            drafts[field] = nil
+            if drafts[field]?.state != .saving { drafts[field] = nil }
             return
         }
-        let generation = (drafts[field]?.generation ?? 0) + 1
+        lastGeneration += 1
+        let generation = lastGeneration
         var state = DraftState.editing
         do {
             _ = try FieldText.engineChange(field, text: text)
@@ -74,6 +76,6 @@ public final class EngineSettingsModel {
     }
 
     public func clearDrafts() {
-        drafts = [:]
+        drafts = drafts.filter { $0.value.state == .saving }
     }
 }

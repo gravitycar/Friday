@@ -102,10 +102,11 @@ struct JobSettingsForm: View {
     }
 
     private var acceptedRuns: [Timestamp]? {
-        for field in [JobField.schedule, .timezone] {
-            if case .accepted(let runs)? = model.drafts[key(field)]?.state { return runs }
+        let drafted = [JobField.schedule, .timezone].filter { model.drafts[key($0)] != nil }
+        guard drafted.count == 1, case .accepted(let runs)? = model.drafts[key(drafted[0])]?.state else {
+            return nil
         }
-        return nil
+        return runs
     }
 
     private var runsTitle: String {

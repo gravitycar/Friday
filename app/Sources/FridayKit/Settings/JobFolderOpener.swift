@@ -20,6 +20,9 @@ public struct WorkspaceJobFolderOpener: JobFolderOpening {
     @MainActor
     public func openInEditor(_ file: URL) throws(OpenFailure) {
         try requireExisting(file, directory: false)
+        guard file.pathExtension.lowercased() == "md" else {
+            throw OpenFailure(message: "\(file.path) is not a .md file.")
+        }
         guard NSWorkspace.shared.open(file) else {
             throw OpenFailure(message: "macOS could not open \(file.path).")
         }
@@ -28,9 +31,7 @@ public struct WorkspaceJobFolderOpener: JobFolderOpening {
     @MainActor
     public func showInFinder(_ folder: URL) throws(OpenFailure) {
         try requireExisting(folder, directory: true)
-        guard NSWorkspace.shared.open(folder) else {
-            throw OpenFailure(message: "macOS could not open the folder.")
-        }
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 
     func requireExisting(_ url: URL, directory: Bool) throws(OpenFailure) {

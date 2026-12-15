@@ -14,6 +14,10 @@ public final class SettingsModel {
         self.jobs = jobs
         self.engine = engine
         self.refresh = refresh
+        jobs.checkoutPath = { [weak engine] in
+            guard let engine, case .loaded(let settings) = engine.settings else { return nil }
+            return settings.checkoutPath
+        }
         refresh.add { [weak self] in
             guard let self, self.isActive else { return }
             await self.jobs.refresh()

@@ -47,7 +47,10 @@ import Testing
     @Test func openingTheWindowRefreshesJobsThenEngineSettings() async throws {
         let made = try rig()
         made.model.activate()
-        await settle { made.router.count(of: "settings.get") == 1 }
+        await settle {
+            if case .loaded = made.model.engine.settings { return true }
+            return false
+        }
         #expect(made.router.methods == ["jobs.list", "settings.get"])
         #expect(made.model.isActive)
         if case .loaded = made.model.jobs.jobs {} else { Issue.record("jobs not loaded") }
@@ -57,7 +60,7 @@ import Testing
     @Test func everyTickWhileOpenRefreshesBoth() async throws {
         let made = try rig()
         made.loop.start()
-        await settle { made.loop.tickCount >= 1 }
+        await settle { await made.hold.arrivals >= 1 }
         made.model.activate()
         await settle { made.router.count(of: "settings.get") == 1 }
         await tick(made)

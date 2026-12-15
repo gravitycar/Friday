@@ -66,7 +66,7 @@ import Testing
         #expect(
             Set(openers) == [
                 "OpenTarget.swift:NSWorkspace.shared.open", "JobFolderOpener.swift:NSWorkspace.shared.open",
-                "OpenTarget.swift:activateFileViewerSelecting",
+                "OpenTarget.swift:activateFileViewerSelecting", "JobFolderOpener.swift:activateFileViewerSelecting",
                 "TerminalLauncher.swift:/usr/bin/osascript",
             ])
     }
