@@ -21,10 +21,12 @@ import { DEFAULT_REF } from './support/gate.js';
 import { makeHandbackRig } from './support/handback-rig.js';
 import { testMcp } from './support/mcp.js';
 import {
+  ANA,
   MIKE,
   TESTS_PROJECT,
   TESTS_REPO,
   commentsCtx,
+  commentsGitLab,
   commentsRoutes,
   note,
   sortParent,
@@ -125,18 +127,21 @@ describe('comment sorting through the engine', () => {
 
 interface FixSetup {
   escalateParent: boolean;
+  threadIds?: string[];
+  fixThread?: string;
+  whileFixRuns?: (r: Awaited<ReturnType<typeof makeHandbackRig>>) => Promise<void>;
 }
 
 async function pushFlow(o: FixSetup) {
   tempRoot();
   const r = await makeHandbackRig({ checks: { 'mr-comments': mrCommentsChecks } });
   const hookLog = r.log;
-  const parent = sortParent(r.store, ['d1'], { ref: DEFAULT_REF });
+  const parent = sortParent(r.store, o.threadIds ?? ['d1'], { ref: DEFAULT_REF });
   r.store.tasks.markInProgress(parent.handle);
   if (o.escalateParent) r.store.tasks.escalate(parent.handle, 'thread dd left for Mike');
   const child = createFixChild(r.store, r.store.tasks.get(parent.handle), {
     summary: 'rename',
-    threads: [{ thread: 'd1', plan: 'Rename x to count; a.test.ts covers it.' }],
+    threads: [{ thread: o.fixThread ?? 'd1', plan: 'Rename x to count; a.test.ts covers it.' }],
   });
   r.store.tasks.markInProgress(child.handle);
   const run = r.store.runs.start({
@@ -153,7 +158,7 @@ async function pushFlow(o: FixSetup) {
     JSON.stringify({
       version: 1,
       actions: [{ action: 'push_branch', branch: 'feat', commit: tip }],
-      finish: { status: 'done-auto', notes: 'Thread d1: renamed x to count' },
+      finish: { status: 'done-auto', notes: `Thread ${o.fixThread ?? 'd1'}: renamed x to count` },
     }),
   );
   const remote = new FakeBartlebyRemote();
@@ -181,6 +186,7 @@ async function pushFlow(o: FixSetup) {
     remote,
     log: r.log,
   };
+  await o.whileFixRuns?.(r);
   const out = await processor.process(ctx);
   return { r, parent, child, tip, out };
 }
@@ -207,6 +213,42 @@ describe('a fix pushed from Bartleby, then the parent replies', () => {
     const after = r.store.tasks.get(parent.handle);
     assert.equal(after.status, 'needs feedback');
     assert.match(after.notes, /All child tasks closed\./);
+  });
+
+  it('still replies and resolves when a reviewer adds a thread while the fix runs', async () => {
+    const mr = {
+      project: 'metarouter/ion',
+      iid: 4657,
+      discussions: [
+        thread('dd', [note(31, ANA, 'I will not approve this')]),
+        thread('d1', [note(21, ANA, 'rename x to count')]),
+        thread('ee', [note(41, ANA, 'one more thing')]),
+      ],
+    };
+    let seen = -1;
+    const { r, parent, child } = await pushFlow({
+      escalateParent: true,
+      threadIds: ['dd', 'd1'],
+      fixThread: 'd1',
+      whileFixRuns: async (rig) => {
+        const { fake } = commentsGitLab([mr]);
+        const c = commentsCtx({ fake, store: rig.store });
+        seen = (await mrCommentsPrecheck(c.ctx)).findings.length;
+      },
+    });
+    assert.equal(seen, 0);
+    assert.equal(r.store.tasks.get(child.handle).status, 'done-auto');
+    assert.deepEqual(
+      r.store.actions.forTask(parent.handle).map((a) => `${a.action}:${a.result}`),
+      ['reply_to_thread:done', 'resolve_thread:done'],
+    );
+    assert.ok(r.store.actions.forTask(parent.handle).every((a) => a.target.includes('d1')));
+    assert.equal(r.store.tasks.get(parent.handle).status, 'needs feedback');
+    const c2 = commentsCtx({ fake: commentsGitLab([mr]).fake, store: r.store });
+    r.store.tasks.close(parent.handle, 'done', { note: 'Mike handled dd' });
+    const next = await mrCommentsPrecheck(c2.ctx);
+    assert.equal(next.findings.length, 1);
+    assert.match(String(next.findings[0]?.values['thread_ids']), /ee/);
   });
 
   it('closes the parent done-auto when nothing was escalated', async () => {

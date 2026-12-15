@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test';
 import { jobDefinition } from '../src/jobs/registry.js';
 import { THREADS_SUBJECT, mrCommentsPrecheck } from '../src/jobs/mr-comments/precheck.js';
 import { MAX_THREADS_PER_TASK, threadMarkerKey } from '../src/jobs/mr-comments/threads.js';
+import { createFixChild } from '../src/jobs/mr-comments/fix-child.js';
 import { promptValues } from '../src/runs/prompt.js';
 import { applyFindings } from '../src/scheduler/findings.js';
 import type { PrecheckResult } from '../src/scheduler/types.js';
@@ -17,6 +18,7 @@ import {
   commentsGitLab,
   fridayBody,
   note,
+  sortParent,
   thread,
   type CommentsMr,
 } from './support/mr-comments.js';
@@ -209,6 +211,22 @@ describe('mrCommentsPrecheck stale tasks', () => {
     r.store.tasks.escalate(t.handle, 'needs Mike');
     await r.run();
     assert.equal(r.store.tasks.get(t.handle).status, 'needs feedback');
+  });
+
+  it('leaves an escalated parent alone while its fix task is open, then offers the new thread', async () => {
+    const r = rig([{ iid: 5, discussions: [waiting('n1', 301)] }]);
+    const parent = sortParent(r.store, ['d1', 'f1'], { ref: REF });
+    r.store.tasks.markInProgress(parent.handle);
+    const child = createFixChild(r.store, parent, { summary: 'fix', threads: [{ thread: 'f1', plan: 'Change it.' }] });
+    r.store.tasks.escalate(parent.handle, 'd1 needs Mike');
+    const before = r.store.tasks.get(parent.handle).prompt;
+    const { result } = await r.cycle();
+    assert.equal(result.findings.length, 0);
+    assert.equal(r.store.tasks.get(parent.handle).prompt, before);
+    r.store.tasks.close(child.handle, 'done-auto', { note: 'done' });
+    const next = await r.run();
+    assert.equal(next.findings.length, 1);
+    assert.equal(next.findings[0]?.values['thread_ids'], 'n1');
   });
 
   it('keeps a new task for a project that was not scanned', async () => {

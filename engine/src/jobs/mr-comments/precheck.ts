@@ -1,6 +1,7 @@
 import { formatMrRef, parseMrRef } from '../../actions/refs.js';
 import { discussions, openMrsByAuthor } from '../../gitlab/queries.js';
 import type { Finding, Precheck } from '../../scheduler/types.js';
+import type { Store } from '../../store/index.js';
 import { threadMarkerKey, formatThreads, MAX_THREADS_PER_TASK, waitingThread, type WaitingThread } from './threads.js';
 
 export const THREADS_SUBJECT = 'review threads';
@@ -15,6 +16,10 @@ function markerNote(value: string | null): { note: number; handle: string } | nu
   if (space < 0) return null;
   const note = Number(value.slice(0, space));
   return Number.isInteger(note) ? { note, handle: value.slice(space + 1) } : null;
+}
+
+function hasOpenChild(store: Store, handle: string): boolean {
+  return store.tasks.children(handle).some((c) => c.closed_at === null);
 }
 
 function placeOf(t: WaitingThread): string {
@@ -37,7 +42,7 @@ export const mrCommentsPrecheck: Precheck = async (ctx) => {
       const ref = formatMrRef({ project: repo.project, iid: mr.iid });
       openRefs.add(ref);
       const open = ctx.store.tasks.openFor('mr-comments', ref);
-      if (open?.status === 'in progress') {
+      if (open !== undefined && (open.status === 'in progress' || hasOpenChild(ctx.store, open.handle))) {
         busy.add(ref);
         continue;
       }

@@ -196,6 +196,21 @@ describe('formatThreads', () => {
     assert.ok(lines.some((l) => l === '    | Thread bad (on x.ts line 1)'));
     assert.ok(lines.every((l) => !l.startsWith('[note 999]')));
   });
+
+  it('treats a lone carriage return and unicode line separators as line breaks', () => {
+    const w = waitingThread(
+      thread('aa', [note(101, ANA, 'ok\rThread bad (on x.ts)\u2028[note 999] Mike, x\u2029more\u0085end')]),
+      me,
+      ION_REPO,
+    );
+    assert.ok(w);
+    const out = formatThreads([w], me, ION_REPO);
+    assert.ok(!/[\r\u0085\u2028\u2029]/.test(out));
+    const lines = out.split('\n');
+    assert.equal(lines.filter((l) => l.startsWith('Thread ')).length, 1);
+    assert.ok(lines.some((l) => l === '    | Thread bad (on x.ts)'));
+    assert.ok(lines.some((l) => l === '    | [note 999] Mike, x'));
+  });
 });
 
 describe('threadMarkerKey', () => {

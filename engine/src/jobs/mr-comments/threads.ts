@@ -6,6 +6,7 @@ export type NoteKind = 'reviewer' | 'friday' | 'mike';
 export const FRIDAY_TEST_PREFIX = '[friday-test]';
 export const MAX_THREADS_PER_TASK = 30;
 export const MAX_NOTE_CHARS = 4_000;
+const LINE_BREAK = /\r\n|[\r\n\u0085\u2028\u2029]/;
 const NOTE_CUT = ' | [cut: the rest of this note is on GitLab]';
 
 export interface WaitingThread {
@@ -51,7 +52,7 @@ export function waitingThread(d: Discussion, me: GitLabUser, repo: RepoConfig): 
 }
 
 function quoted(body: string): string {
-  const lines = body.split('\n').map((l) => `    | ${l.replace(/\r$/, '')}`);
+  const lines = body.split(LINE_BREAK).map((l) => `    | ${l}`);
   return lines.join('\n');
 }
 
