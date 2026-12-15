@@ -234,3 +234,93 @@ describe('gitlab_read token fields', () => {
     }
   });
 });
+
+describe('gitlab_read as_text and format', () => {
+  const TRACE = `${P}/jobs/88/trace`;
+  const RAW = `${P}/repository/files/notes.txt/raw`;
+
+  async function withRoutes(
+    routes: [string, () => unknown][],
+    fn: (call: (params: Record<string, unknown>) => Promise<{ data: unknown; truncated: boolean }>) => Promise<void>,
+  ): Promise<void> {
+    const rig = await testMcp({ gitlabRoutes: routes });
+    try {
+      const { token } = rig.boundRun();
+      await fn((params) => rig.engine(token).call('mcp.gitlabRead', params as never));
+      return;
+    } finally {
+      await rig.close();
+    }
+  }
+
+  const AS_TEXT_REFUSED: [string, string][] = [
+    ['project details', P],
+    ['merge request', `${P}/merge_requests/4657`],
+    ['merge request notes', `${P}/merge_requests/4657/notes`],
+    ['job details', `${P}/jobs/88`],
+    ['raw diffs', `${P}/merge_requests/4657/raw_diffs`],
+    ['upper-case path', `${P.toUpperCase()}`],
+  ];
+
+  for (const [name, path] of AS_TEXT_REFUSED) {
+    it(`refuses as_text on ${name} without reaching GitLab`, async () => {
+      const rig = await testMcp();
+      try {
+        const { token } = rig.boundRun();
+        const err = await refusal(rig.engine(token).call('mcp.gitlabRead', { path, as_text: true }));
+        assert.equal(err.code, 'not_allowed');
+        assert.equal(rig.fakeGitLab.calls.length, 0);
+        if (name !== 'upper-case path') assert.equal(err.field, 'as_text');
+      } finally {
+        await rig.close();
+      }
+    });
+  }
+
+  const FORMAT_REFUSED: [string, Record<string, unknown>][] = [
+    ['query key format', { path: P, query: { format: 'json' } }],
+    ['query key Format', { path: P, query: { Format: 'json' } }],
+    ['query key FORMAT', { path: P, query: { FORMAT: 'json' } }],
+    ['path query format', { path: `${P}?format=json` }],
+    ['path query FORMAT', { path: `${P}?FORMAT=json` }],
+    ['path query encoded key', { path: `${P}?%66ormat=json` }],
+    ['path query format on a trace', { path: `${TRACE}?format=json`, as_text: true }],
+    ['path query format after other keys', { path: `${P}?a=1&Format=json` }],
+  ];
+
+  for (const [name, params] of FORMAT_REFUSED) {
+    it(`refuses ${name} without reaching GitLab`, async () => {
+      const rig = await testMcp();
+      try {
+        const { token } = rig.boundRun();
+        const err = await refusal(rig.engine(token).call('mcp.gitlabRead', params as never));
+        assert.equal(err.code, 'not_allowed');
+        assert.equal(err.field, 'query');
+        assert.equal(rig.fakeGitLab.calls.length, 0);
+      } finally {
+        await rig.close();
+      }
+    });
+  }
+
+  it('strips token fields from a JSON-looking body of an allowed text endpoint', async () => {
+    const body = JSON.stringify({ id: 1, runners_token: 'x', nested: [{ a_token: 'y', ok: 1 }] });
+    await withRoutes([[`GET ^${TRACE}$`, () => ({ status: 200, text: body })]], async (call) => {
+      const res = await call({ path: TRACE, as_text: true });
+      assert.deepEqual(JSON.parse(res.data as string), { id: 1, nested: [{ ok: 1 }] });
+    });
+  });
+
+  it('still returns a job trace and a raw file as text', async () => {
+    await withRoutes(
+      [
+        [`GET ^${TRACE}$`, () => ({ status: 200, text: 'line one\nline { two }\n' })],
+        [`GET ^${RAW}$`, () => ({ status: 200, text: 'hello [world]\n' })],
+      ],
+      async (call) => {
+        assert.equal((await call({ path: TRACE, as_text: true })).data, 'line one\nline { two }\n');
+        assert.equal((await call({ path: RAW, as_text: true })).data, 'hello [world]\n');
+      },
+    );
+  });
+});

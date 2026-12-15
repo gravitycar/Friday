@@ -10,7 +10,13 @@ import { OPEN_STATUSES } from '../store/index.js';
 import type { Store, TaskRecord } from '../store/index.js';
 import type { McpGitLabAction, McpMethodName, McpSession, McpTaskStatusFilter, TaskStatus } from './contract.js';
 import { ApiRefusal } from './errors.js';
-import { checkGitLabReadPath, stripTokenFields } from './mcp-paths.js';
+import {
+  checkGitLabReadPath,
+  hasFormatKey,
+  isTextEndpoint,
+  stripTokenFields,
+  stripTokenFieldsFromText,
+} from './mcp-paths.js';
 import { toMcpTask, toMcpTaskDetail } from './mcp-views.js';
 import type { Handlers } from './server.js';
 import type { ViewDeps } from './views.js';
@@ -247,13 +253,23 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
       if (caller(call).kind === 'mike') {
         throw new ApiRefusal('not_allowed', "gitlab_read is for Friday's runs.");
       }
-      splitApiPath(params.path);
+      const split = splitApiPath(params.path);
       const refused = checkGitLabReadPath(params.path);
       if (refused !== null) throw new ApiRefusal('not_allowed', refused, 'path');
+      if (hasFormatKey(params.query, split.query)) {
+        throw new ApiRefusal('not_allowed', 'gitlab_read does not accept a format query key.', 'query');
+      }
       const query: Query = params.query ?? {};
       if (params.as_text === true) {
+        if (!isTextEndpoint(params.path)) {
+          throw new ApiRefusal(
+            'not_allowed',
+            'as_text is only for job traces (jobs/<id>/trace) and raw repository files (repository/files/<path>/raw).',
+            'as_text',
+          );
+        }
         const text = await d.gitlab.getText(params.path, query);
-        const cut = lastLines(text);
+        const cut = lastLines(stripTokenFieldsFromText(text));
         return { data: cut.text, truncated: cut.truncated };
       }
       const raw: unknown =

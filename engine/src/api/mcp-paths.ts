@@ -94,3 +94,33 @@ export function stripTokenFields(value: unknown): unknown {
   }
   return out;
 }
+
+export function isTextEndpoint(input: string): boolean {
+  const segments = (input.split('?')[0] ?? '').toLowerCase().split('/');
+  if (segments[0] !== 'projects') return false;
+  const rest = segments.slice(2);
+  if (rest.length === 3 && rest[0] === 'jobs' && ID.test(rest[1] ?? '') && rest[2] === 'trace') return true;
+  return (
+    rest.length === 4 && rest[0] === 'repository' && rest[1] === 'files' && (rest[2] ?? '') !== '' && rest[3] === 'raw'
+  );
+}
+
+export function hasFormatKey(
+  query: Record<string, unknown> | undefined,
+  pathQuery: readonly [string, string][],
+): boolean {
+  const keys = [...Object.keys(query ?? {}), ...pathQuery.map(([k]) => k)];
+  return keys.some((k) => k.toLowerCase() === 'format');
+}
+
+export function stripTokenFieldsFromText(text: string): string {
+  const head = text.trimStart()[0];
+  if (head !== '{' && head !== '[') return text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  return typeof parsed === 'object' && parsed !== null ? JSON.stringify(stripTokenFields(parsed)) : text;
+}
