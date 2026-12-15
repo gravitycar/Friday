@@ -19,9 +19,16 @@ import type { Store, TaskChange, TaskRecord } from '../store/index.js';
 import { ENGINE_VERSION } from '../version.js';
 import type { WorkFolders } from '../workspace/work-folders.js';
 import { engineSettingsPath } from '../paths.js';
-import { API_VERSION, type EngineStatus, type ItemAction, type JobFieldChange, type TaskRow } from './contract.js';
+import {
+  API_VERSION,
+  type EngineStatus,
+  type ItemAction,
+  type JobFieldChange,
+  type JobKey,
+  type TaskRow,
+} from './contract.js';
 import { ApiRefusal, jobFileProblemsText } from './errors.js';
-import { createMcpHandlers } from './mcp-handlers.js';
+import { createMcpHandlers, type FixRequestHandler } from './mcp-handlers.js';
 import { buildResumeCommand, DEFAULT_BARTLEBY_TARGET, type BartlebyResumeTarget } from './resume.js';
 import type { Handlers } from './server.js';
 import { allJobViews, toJobView, toTaskDetail, toTaskRow, toNextRuns, handledRange, type ViewDeps } from './views.js';
@@ -38,6 +45,7 @@ export interface ApiDeps {
   bindings: RunBindings;
   gate: Pick<ActionGate, 'request'>;
   gitlab: GitLabReader;
+  fixRequests?: Partial<Record<JobKey, FixRequestHandler>>;
   settingsFile?: string;
   bartleby?: BartlebyResumeTarget;
   bartlebyFolderExists?: (folder: string) => Promise<boolean>;
@@ -123,6 +131,7 @@ export function createHandlers(deps: ApiDeps): Handlers {
     queue,
     log: deps.log,
     checkout: currentCheckout,
+    ...(deps.fixRequests === undefined ? {} : { fixRequests: deps.fixRequests }),
   });
 
   return {

@@ -1,3 +1,4 @@
+import type { JobActionChecks } from '../../src/actions/types.js';
 import { MemoryTokenStore } from '../../src/credentials/tokens.js';
 import { createPushHandlers } from '../../src/handback/push-actions.js';
 import { StagedBundles } from '../../src/handback/staged-bundles.js';
@@ -14,6 +15,7 @@ export const PUSH_TOKEN = 'glpat-' + 'p'.repeat(20); // gitleaks:allow
 type PushHandlers = ReturnType<typeof createPushHandlers>;
 
 export interface HandbackRigOptions {
+  checks?: JobActionChecks;
   mode?: 'live' | 'dry-run';
   mr?: Record<string, unknown>;
   wrapHandlers?: (
@@ -60,6 +62,7 @@ export async function makeHandbackRig(opts: HandbackRigOptions = {}) {
   const g = testGate({
     modes: { 'mr-comments': opts.mode ?? 'live', rebases: opts.mode ?? 'live' },
     routes: [['GET /merge_requests/4657$', () => mr]],
+    ...(opts.checks === undefined ? {} : { checks: opts.checks }),
     handlers: opts.wrapHandlers ? opts.wrapHandlers(handlers, { remote, rgit }) : handlers,
   });
   const work = await makeWorkClone(remote, 'feat');

@@ -99,12 +99,46 @@ export const TASK_TOOLS: readonly McpToolDef[] = [
   taskTool(
     'finish_task',
     'mcp.finishTask',
-    "Call exactly once at the end of a run. status done-auto when everything is settled, or needs feedback with every open question in notes. Mike's own finish closes the task as done.",
+    "Call exactly once at the end of a run. status done-auto when everything is settled, or needs feedback with every open question in notes. Mike's own finish closes the task as done. Pass fix only when your job's prompt asks for it.",
     schema(
       {
         task: TASK_NAME_PROP,
         status: { type: 'string', enum: ['done-auto', 'done', 'needs feedback'], description: 'How the task ended.' },
         notes: { type: 'string', minLength: 1, maxLength: 32000, description: 'What was done, or what is still open.' },
+        fix: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'A request for one fix task on Bartleby. Only for a job whose prompt asks for it.',
+          properties: {
+            summary: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 80,
+              pattern: '^[^\\r\\n]+$',
+              description: 'A few words naming the fixes.',
+            },
+            threads: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 30,
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  thread: { type: 'string', pattern: '^[0-9a-f]{1,64}$', description: 'The thread id.' },
+                  plan: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 4000,
+                    description: 'Exactly what to change, where, and which test covers it.',
+                  },
+                },
+                required: ['thread', 'plan'],
+              },
+            },
+          },
+          required: ['summary', 'threads'],
+        },
       },
       ['status', 'notes'],
     ),

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EngineApiError, EngineClient } from '../../src/api/client.js';
 import { ActionGate } from '../../src/actions/gate.js';
+import type { JobActionChecks } from '../../src/actions/types.js';
 import { createHandlers } from '../../src/api/handlers.js';
 import type { BartlebyResumeTarget } from '../../src/api/resume.js';
 import { ApiServer, type Handlers } from '../../src/api/server.js';
@@ -88,6 +89,8 @@ export interface ApiRigOptions {
   gitlabRoutes?: [string, FakeHandler][];
   bartleby?: BartlebyResumeTarget;
   bartlebyFolderExists?: (folder: string) => Promise<boolean>;
+  gateChecks?: JobActionChecks;
+  fixRequests?: (store: Store) => NonNullable<Parameters<typeof createHandlers>[0]['fixRequests']>;
 }
 
 export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
@@ -127,7 +130,14 @@ export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
   const bindings = new RunBindings();
   const fakeGitLab = new FakeGitLab([...(o.gitlabRoutes ?? []), ...defaultRoutes()], { unmatched: 'throw' });
   const gitlab = fakeClient(fakeGitLab);
-  const gate = new ActionGate({ store: t.store, gitlab, modes: new LiveJobModeSource(jobs), settings: load, log });
+  const gate = new ActionGate({
+    store: t.store,
+    gitlab,
+    modes: new LiveJobModeSource(jobs),
+    settings: load,
+    log,
+    checks: o.gateChecks,
+  });
   const handlers: Handlers = {
     ...createHandlers({
       store: t.store,
@@ -142,6 +152,7 @@ export async function testApi(o: ApiRigOptions = {}): Promise<ApiRig> {
       gate,
       gitlab: gitlab.reader(),
       settingsFile,
+      ...(o.fixRequests === undefined ? {} : { fixRequests: o.fixRequests(t.store) }),
       ...(o.bartleby === undefined ? {} : { bartleby: o.bartleby }),
       ...(o.bartlebyFolderExists === undefined ? {} : { bartlebyFolderExists: o.bartlebyFolderExists }),
     }),

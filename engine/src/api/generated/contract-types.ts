@@ -618,6 +618,25 @@ export interface McpFinishTaskParams {
 task?: string
 status: ("done-auto" | "done" | "needs feedback")
 notes: string
+fix?: McpFixRequest
+}
+/**
+ * This interface was referenced by `ApiContract`'s JSON-Schema
+ * via the `definition` "McpFixRequest".
+ */
+export interface McpFixRequest {
+summary: string
+/**
+ * @minItems 1
+ * @maxItems 30
+ */
+threads: [{
+thread: string
+plan: string
+}, ...({
+thread: string
+plan: string
+})[]]
 }
 /**
  * This interface was referenced by `ApiContract`'s JSON-Schema
@@ -715,6 +734,7 @@ actions: McpGitLabAction[]
 export interface McpFinishResult {
 task: McpTask
 waiting_for_children: boolean
+fix_task?: (string | null)
 }
 /**
  * data holds GitLab's own answer, with GitLab's own ids.

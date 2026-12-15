@@ -11,6 +11,9 @@ import { createGitLabClient } from './gitlab/client.js';
 import type { GitLabClient } from './gitlab/client.js';
 import { LiveJobModeSource } from './jobs/live-mode-source.js';
 import { JobLibrary } from './jobs/library.js';
+import { mrCommentsChecks } from './jobs/mr-comments/checks.js';
+import { createFixChild } from './jobs/mr-comments/fix-child.js';
+import { mrCommentsFinishHook } from './jobs/mr-comments/finish-hook.js';
 import { pipelinesRetryCheck } from './jobs/pipelines/retry-limit.js';
 import { BartlebyCloneKeeper, CLONE_SWEEP_MS } from './bartleby/clones.js';
 import type { HandbackProcessor } from './bartleby/handback.js';
@@ -195,7 +198,10 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       modes: new LiveJobModeSource(jobs),
       log: log.child('actions'),
       handlers: push,
-      checks: { pipelines: { retry_job: pipelinesRetryCheck(() => jobs.job('pipelines')) } },
+      checks: {
+        pipelines: { retry_job: pipelinesRetryCheck(() => jobs.job('pipelines')) },
+        'mr-comments': mrCommentsChecks,
+      },
       ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),
     });
 
@@ -239,7 +245,10 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
               store,
               gate,
               bundles,
-              ...(opts.finishHooks === undefined ? {} : { hooks: opts.finishHooks }),
+              hooks: {
+                'mr-comments': mrCommentsFinishHook({ store, gate, log: log.child('mr-comments') }),
+                ...opts.finishHooks,
+              },
             }),
           settings: () => settings.current(),
           log: log.child('bartleby-runs'),
@@ -327,6 +336,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
           bindings,
           gate,
           gitlab: gitlab.reader(),
+          fixRequests: { 'mr-comments': (task, fix) => createFixChild(store, task, fix) },
           ...(keeper === null ? {} : { bartlebyFolderExists: (p: string) => keeper.folderExists(p) }),
           ...(opts.api?.bartleby === undefined
             ? keeper === null

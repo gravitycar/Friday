@@ -1,0 +1,32 @@
+{
+  "description": "A fix request naming a thread outside the task is refused and nothing is written.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.finishTask",
+    "params": {
+      "status": "done-auto",
+      "notes": "Fix requested.",
+      "fix": {
+        "summary": "null check",
+        "threads": [
+          {
+            "thread": "ffff",
+            "plan": "Add a null check in src/audit.ts."
+          }
+        ]
+      }
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "invalid_value",
+      "message": "thread ffff is not one of this task's threads",
+      "field": "fix"
+    }
+  }
+}

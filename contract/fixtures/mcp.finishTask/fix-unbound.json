@@ -1,0 +1,32 @@
+{
+  "description": "Only a run may ask for a fix task.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.finishTask",
+    "params": {
+      "task": "MR Comments ion!4702, review threads",
+      "status": "done-auto",
+      "notes": "Settled by hand.",
+      "fix": {
+        "summary": "null check",
+        "threads": [
+          {
+            "thread": "6a9c0e",
+            "plan": "Add a null check in src/audit.ts."
+          }
+        ]
+      }
+    }
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": false,
+    "error": {
+      "code": "not_allowed",
+      "message": "fix is only for Friday's runs.",
+      "field": null
+    }
+  }
+}

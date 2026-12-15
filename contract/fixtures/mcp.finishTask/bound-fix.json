@@ -1,0 +1,43 @@
+{
+  "description": "A sort run reports and asks for a fix task in the same call, so the parent waits for the new child.",
+  "request": {
+    "v": 1,
+    "rid": "r-1",
+    "method": "mcp.finishTask",
+    "params": {
+      "status": "done-auto",
+      "notes": "6a9c0e: fix requested.",
+      "fix": {
+        "summary": "null check",
+        "threads": [
+          {
+            "thread": "6a9c0e",
+            "plan": "Add a null check in src/audit.ts; src/audit.test.ts covers it."
+          }
+        ]
+      }
+    },
+    "binding": "rb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "response": {
+    "v": 1,
+    "rid": "r-1",
+    "ok": true,
+    "result": {
+      "task": {
+        "name": "MR Comments ion!4702, review threads",
+        "job": "mr-comments",
+        "ref": "metarouter/ion!4702",
+        "ref_url": "https://gitlab.com/metarouter/ion/-/merge_requests/4702",
+        "status": "in progress",
+        "created_by": "job",
+        "awaiting_approval": false,
+        "updated_at": "2026-12-14T14:30:00.000Z",
+        "cost_usd": 0.42,
+        "notes_first_line": "6a9c0e: fix requested."
+      },
+      "waiting_for_children": true,
+      "fix_task": "Fix threads ion!4702, null check"
+    }
+  }
+}

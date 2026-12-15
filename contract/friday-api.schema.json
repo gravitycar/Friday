@@ -2279,6 +2279,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32000
+        },
+        "fix": {
+          "$ref": "#/definitions/McpFixRequest"
         }
       },
       "required": [
@@ -2286,6 +2289,47 @@
         "notes"
       ],
       "title": "McpFinishTaskParams"
+    },
+    "McpFixRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\r\\n]+$"
+        },
+        "threads": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "thread": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{1,64}$"
+              },
+              "plan": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "thread",
+              "plan"
+            ]
+          }
+        }
+      },
+      "required": [
+        "summary",
+        "threads"
+      ],
+      "title": "McpFixRequest"
     },
     "McpFinishResult": {
       "type": "object",
@@ -2296,6 +2340,12 @@
         },
         "waiting_for_children": {
           "type": "boolean"
+        },
+        "fix_task": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

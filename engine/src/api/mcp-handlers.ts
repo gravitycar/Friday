@@ -3,12 +3,21 @@ import type { GitLabReader, Query } from '../gitlab/client.js';
 import { splitApiPath } from '../gitlab/transport.js';
 import { jobDefinition } from '../jobs/registry.js';
 import type { JobLibrary } from '../jobs/library.js';
+import { InvalidFixRequestError } from '../jobs/mr-comments/fix-child.js';
 import type { Logger } from '../log.js';
 import type { RunQueue } from '../queue/queue.js';
 import type { RunBinding, RunBindings } from '../runs/bindings.js';
 import { OPEN_STATUSES } from '../store/index.js';
 import type { Store, TaskRecord } from '../store/index.js';
-import type { McpGitLabAction, McpMethodName, McpSession, McpTaskStatusFilter, TaskStatus } from './contract.js';
+import type {
+  JobKey,
+  McpFixRequest,
+  McpGitLabAction,
+  McpMethodName,
+  McpSession,
+  McpTaskStatusFilter,
+  TaskStatus,
+} from './contract.js';
 import { ApiRefusal } from './errors.js';
 import {
   checkGitLabReadPath,
@@ -21,6 +30,8 @@ import { toMcpTask, toMcpTaskDetail } from './mcp-views.js';
 import type { Handlers } from './server.js';
 import type { ViewDeps } from './views.js';
 
+export type FixRequestHandler = (task: TaskRecord, fix: McpFixRequest) => TaskRecord;
+
 export interface McpDeps {
   store: Store;
   jobs: JobLibrary;
@@ -30,6 +41,7 @@ export interface McpDeps {
   queue: Pick<RunQueue, 'wake' | 'stopTasks'>;
   log: Logger;
   checkout: () => string | null;
+  fixRequests?: Partial<Record<JobKey, FixRequestHandler>>;
 }
 
 export type Caller = { kind: 'mike' } | { kind: 'run'; token: string; binding: RunBinding; task: TaskRecord };
@@ -231,6 +243,20 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
           throw new ApiRefusal('invalid_value', 'A run finishes with done-auto or needs feedback.', 'status');
         }
       }
+      let fixChild: TaskRecord | null = null;
+      if (params.fix !== undefined) {
+        if (who.kind === 'mike') throw new ApiRefusal('not_allowed', "fix is only for Friday's runs.");
+        const handler = d.fixRequests?.[target.job];
+        if (handler === undefined) {
+          throw new ApiRefusal('invalid_value', `The ${target.job} job has no fix tasks.`, 'fix');
+        }
+        try {
+          fixChild = handler(target, params.fix);
+        } catch (err) {
+          if (err instanceof InvalidFixRequestError) throw new ApiRefusal('invalid_value', err.message, 'fix');
+          throw err;
+        }
+      }
       let waiting = false;
       let closed: string[] = [];
       if (params.status === 'needs feedback') {
@@ -246,7 +272,12 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
         closed = closed.filter((h) => h !== who.task.handle);
       }
       stopClosed(closed);
-      return Promise.resolve({ task: toMcpTask(views, store.tasks.get(target.handle)), waiting_for_children: waiting });
+      if (fixChild !== null) queue.wake();
+      return Promise.resolve({
+        task: toMcpTask(views, store.tasks.get(target.handle)),
+        waiting_for_children: waiting,
+        ...(fixChild === null ? {} : { fix_task: fixChild.name }),
+      });
     },
 
     'mcp.gitlabRead': async (params, call) => {

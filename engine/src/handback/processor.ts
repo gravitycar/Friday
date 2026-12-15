@@ -11,7 +11,8 @@ import type { Store, TaskRecord } from '../store/index.js';
 import { OutboxError, parseOutbox } from './outbox.js';
 import type { StagedBundles } from './staged-bundles.js';
 
-export type FinishHook = (task: TaskRecord, outcomes: readonly ActionOutcome[]) => Promise<void>;
+export type FinishReport = NonNullable<OutboxFile['finish']>;
+export type FinishHook = (task: TaskRecord, outcomes: readonly ActionOutcome[], finish: FinishReport) => Promise<void>;
 export type FinishHooks = Partial<Record<JobKey, FinishHook>>;
 
 export interface HandbackProcessorDeps {
@@ -161,7 +162,7 @@ export function createHandbackProcessor(deps: HandbackProcessorDeps): HandbackPr
     const hook = deps.hooks?.[ctx.task.job];
     if (hook !== undefined) {
       try {
-        await hook(store.tasks.get(handle), outcomes);
+        await hook(store.tasks.get(handle), outcomes, finish);
       } catch (err) {
         store.tasks.escalate(handle, fitNote(`Friday could not finish the task's follow-up: ${message(err)}`));
         return { reported: true };
