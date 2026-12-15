@@ -21,6 +21,7 @@
     "check": "npm run format:check && npm run lint && npm test",
     "fixtures": "npm run build && node dist/scripts/friday-tests/cli.js",
     "acceptance": "npm run build && node dist/scripts/acceptance/cli.js",
+    "retire-poc": "npm run build && node dist/scripts/retire-poc/cli.js",
     "gen:api": "tsc -p tsconfig.json; node dist/scripts/gen-api-types.js"
   },
   "devDependencies": {
