@@ -16,7 +16,7 @@ struct TaskListTab: View {
         HSplitView {
             VStack(spacing: 0) {
                 if tab == .handled {
-                    HandledFilterBar(feed: model.handled)
+                    HandledFilterBar(model: model)
                     Divider()
                 }
                 switch model.content(for: tab) {

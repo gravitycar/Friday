@@ -7,6 +7,8 @@ private func encoded(_ query: HandledQuery) throws -> JSONValue {
     try JSONValue.parse(ContractCoding.encoder().encode(query))
 }
 
+private struct SchemaShapeError: Error {}
+
 @Suite struct HandledFilterTests {
     @Test func defaultSendsNoRange() throws {
         let query = HandledFilter().query(calendar: losAngeles())
@@ -39,6 +41,83 @@ private func encoded(_ query: HandledQuery) throws -> JSONValue {
     @Test func searchCapCountsCharactersNotBytes() {
         let long = String(repeating: "é", count: 250)
         #expect(HandledFilter(search: long).query(calendar: losAngeles()).search?.count == 200)
+    }
+
+    @Test func searchCapCountsCodePointsAndKeepsSymbolsWhole() {
+        let thumbs = "\u{1F44D}\u{1F3FD}"
+        let search = HandledFilter(search: String(repeating: thumbs, count: 200)).query(calendar: losAngeles()).search
+        #expect(search?.unicodeScalars.count == 200)
+        #expect(search == String(repeating: thumbs, count: 100))
+    }
+
+    @Test func oddScalarLimitStopsBeforeASplitSymbol() {
+        let text = "a" + String(repeating: "\u{1F44D}\u{1F3FD}", count: 120)
+        let capped = HandledFilter.capped(text)
+        #expect(capped.unicodeScalars.count == 199)
+        #expect(text.hasPrefix(capped))
+    }
+
+    @Test(arguments: [
+        "\u{1F1FA}\u{1F1F8}",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+    ])
+    func aSymbolAtTheBoundaryIsNeverSplit(_ symbol: String) {
+        let width = symbol.unicodeScalars.count
+        for padding in (200 - width - 1)...200 {
+            let text = String(repeating: "a", count: padding) + symbol
+            let capped = HandledFilter.capped(text)
+            let expected = padding + width <= 200 ? text : String(repeating: "a", count: padding)
+            #expect(capped == expected)
+            #expect(capped.unicodeScalars.count <= 200)
+        }
+    }
+
+    @Test func combiningMarksStayWithTheirBase() {
+        let accented = "e\u{301}"
+        let fits = String(repeating: "a", count: 198) + accented + accented
+        #expect(HandledFilter.capped(fits) == String(repeating: "a", count: 198) + accented)
+        let stacked = String(repeating: "a", count: 199) + "e\u{301}\u{323}"
+        #expect(HandledFilter.capped(stacked) == String(repeating: "a", count: 199))
+        let many = String(repeating: accented, count: 150)
+        let capped = HandledFilter.capped(many)
+        #expect(capped == String(repeating: accented, count: 100))
+        #expect(capped.unicodeScalars.first == "e")
+    }
+
+    @Test func theCappedQueryIsWithinTheSchemasSearchLimit() throws {
+        let limit = try Self.schemaSearchLimit()
+        #expect(limit == HandledFilter.maxSearchLength)
+        let inputs = [
+            String(repeating: "\u{1F44D}\u{1F3FD}", count: 250),
+            String(repeating: "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}", count: 50),
+            String(repeating: "\u{1F1FA}\u{1F1F8}", count: 150),
+            String(repeating: "e\u{301}", count: 250),
+            String(repeating: "a", count: 500),
+        ]
+        for input in inputs {
+            let sent = try encoded(HandledFilter(search: input).query(calendar: losAngeles()))
+            guard case .object(let params) = sent, case .string(let search)? = params["search"] else {
+                Issue.record("search missing from \(sent)")
+                continue
+            }
+            #expect(search.unicodeScalars.count <= limit)
+            #expect(!search.isEmpty)
+        }
+    }
+
+    private static func schemaSearchLimit() throws -> Int {
+        let schema = try JSONValue.parse(Data(contentsOf: RepoPaths.schemaURL))
+        guard case .object(let root) = schema,
+            case .object(let definitions)? = root["definitions"],
+            case .object(let query)? = definitions["HandledQuery"],
+            case .object(let properties)? = query["properties"],
+            case .object(let search)? = properties["search"],
+            case .number(let limit)? = search["maxLength"]
+        else {
+            throw SchemaShapeError()
+        }
+        return Int(limit)
     }
 
     @Test func searchIsCappedAfterTrimming() {

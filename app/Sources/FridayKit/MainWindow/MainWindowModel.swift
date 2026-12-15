@@ -36,6 +36,11 @@ public final class MainWindowModel {
         }
     }
 
+    public func setHandledFilter(_ filter: HandledFilter) async {
+        await handled.setFilter(filter)
+        pruneSelection()
+    }
+
     public func retry() {
         refresh.refreshNow()
     }

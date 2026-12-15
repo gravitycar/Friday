@@ -71,6 +71,15 @@ private struct Rig {
         #expect(rig.model.handledSelection == handle)
     }
 
+    @Test func changingTheFilterClearsASelectionThatIsNoLongerListed() async throws {
+        let rig = try Rig(needsRows: [], handledRows: try RowBuilder.rows(3))
+        await rig.tick()
+        rig.model.handledSelection = try RowBuilder.row(2).handle
+        await rig.handled.set(.success(try RowBuilder.handledList([try RowBuilder.row(0)])))
+        await rig.model.setHandledFilter(HandledFilter(search: "ion"))
+        #expect(rig.model.handledSelection == nil)
+    }
+
     @Test func selectionClearsWhenTheItemIsGone() async throws {
         let rig = try Rig(needsRows: try RowBuilder.rows(3), handledRows: try RowBuilder.rows(3))
         rig.model.needsMeSelection = try RowBuilder.row(1).handle

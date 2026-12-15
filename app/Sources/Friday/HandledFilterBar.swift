@@ -2,7 +2,9 @@ import FridayKit
 import SwiftUI
 
 struct HandledFilterBar: View {
-    let feed: HandledFeed
+    let model: MainWindowModel
+
+    private var feed: HandledFeed { model.handled }
 
     @State private var searchText = ""
     @State private var isCustom = false
@@ -28,9 +30,8 @@ struct HandledFilterBar: View {
             TextField(MainWindowText.searchPrompt, text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: searchText) { _, value in
-                    if value.count > HandledFilter.maxSearchLength {
-                        searchText = String(value.prefix(HandledFilter.maxSearchLength))
-                    }
+                    let capped = HandledFilter.capped(value)
+                    if capped != value { searchText = capped }
                 }
         }
         .padding(8)
@@ -78,6 +79,6 @@ struct HandledFilterBar: View {
 
     private func apply() async {
         let range: HandledRange = isCustom ? .custom(firstDay: firstDay, lastDay: lastDay) : .recent
-        await feed.setFilter(HandledFilter(range: range, search: searchText))
+        await model.setHandledFilter(HandledFilter(range: range, search: searchText))
     }
 }

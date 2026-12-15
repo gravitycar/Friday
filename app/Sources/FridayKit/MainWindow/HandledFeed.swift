@@ -17,8 +17,20 @@ public struct HandledFilter: Equatable, Sendable {
         self.search = search
     }
 
+    public static func capped(_ text: String) -> String {
+        var result = ""
+        var scalars = 0
+        for character in text {
+            let count = character.unicodeScalars.count
+            if scalars + count > maxSearchLength { break }
+            result.append(character)
+            scalars += count
+        }
+        return result
+    }
+
     public func query(calendar: Calendar) -> HandledQuery {
-        let trimmed = String(search.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxSearchLength))
+        let trimmed = Self.capped(search.trimmingCharacters(in: .whitespacesAndNewlines))
         let text = trimmed.isEmpty ? nil : trimmed
         switch range {
         case .recent:
