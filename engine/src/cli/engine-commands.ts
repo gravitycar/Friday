@@ -1,4 +1,4 @@
-import { EngineApiError } from '../api/client.js';
+import { EngineApiError, EngineUnreachableError } from '../api/client.js';
 import type { EngineStatus } from '../api/generated/contract-types.js';
 import { logsDir } from '../paths.js';
 import { LABEL, serviceState, type ServiceState } from '../service/launchd.js';
@@ -59,7 +59,19 @@ export async function settingsProblemOf(deps: CliDeps): Promise<string | null> {
 }
 
 export async function statusCommand(deps: CliDeps, json: boolean): Promise<number> {
-  const status = await deps.call('engine.status', {}, callOpts(deps));
+  let status: EngineStatus;
+  try {
+    status = await deps.call('engine.status', {}, callOpts(deps));
+  } catch (e) {
+    if (!(e instanceof EngineUnreachableError)) throw e;
+    const svc = await serviceState(deps.service());
+    deps.io.stderr.write("Friday's engine is not running. Start it with friday start.\n");
+    if (!svc.loaded) deps.io.stderr.write(`Service: ${LABEL}, not loaded\n`);
+    else if (svc.pid === null) deps.io.stderr.write(`Service: ${LABEL}, loaded, no process\n`);
+    else deps.io.stderr.write(`Service: ${LABEL}, pid ${svc.pid}\n`);
+    deps.io.stderr.write(`Logs: ${logsDir()}\n`);
+    return 3;
+  }
   if (json) {
     deps.io.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
     return 0;

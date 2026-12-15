@@ -43,3 +43,8 @@ export function renderLauncher(i: LauncherInput): string {
   lines.push(`exec ${shq(i.nodePath)} ${shq(i.cliPath)} "$@"`, '');
   return lines.join('\n');
 }
+
+export function parsePocFromLauncher(text: string): string | null {
+  const m = /^POC='((?:[^']|'\\'')*)'$/m.exec(text);
+  return m?.[1] === undefined ? null : m[1].replace(/'\\''/g, "'");
+}

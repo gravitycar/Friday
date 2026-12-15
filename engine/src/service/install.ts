@@ -9,7 +9,7 @@ import { schemaPath } from '../api/schema.js';
 import { runCommand, type ExecOptions, type ExecResult } from '../exec.js';
 import { engineStderrLogPath, ensureDir, installRecordPath, logsDir } from '../paths.js';
 import { resolveClaudeBin } from '../queue/mac-host.js';
-import { LAUNCHER_MARKER, renderLauncher } from './launcher.js';
+import { LAUNCHER_MARKER, parsePocFromLauncher, renderLauncher } from './launcher.js';
 import {
   bootout,
   bootstrap,
@@ -22,7 +22,7 @@ import {
   serviceState,
 } from './launchd.js';
 import { registerMcp, unregisterMcp } from './mcp-registration.js';
-import { auditPoc, commandPathFor, repointPoc, type PocAudit } from './poc-audit.js';
+import { auditPoc, commandPathFor, DEFAULT_POC_BIN, repointPoc, type PocAudit } from './poc-audit.js';
 import { InstallRecordError, readInstallRecord, type InstallRecord } from './record.js';
 
 export { InstallRecordError, LaunchctlError, readInstallRecord };
@@ -221,19 +221,26 @@ export async function uninstallService(d: ServiceDeps): Promise<void> {
   const record = readInstallRecord();
   await bootout(d, LABEL);
   await fs.rm(plistPath(d.home), { force: true });
+  const command = commandPathFor(d.home);
+  const text = await fs.readFile(command, 'utf8').catch(() => null);
+  if (text !== null && text.split('\n')[1] === LAUNCHER_MARKER) {
+    const candidates = [parsePocFromLauncher(text), record?.poc_bin ?? null, DEFAULT_POC_BIN.replace(/^~/, d.home)];
+    let poc: string | null = null;
+    for (const c of candidates) {
+      if (c !== null && (await exists(c))) {
+        poc = c;
+        break;
+      }
+    }
+    await fs.rm(command, { force: true });
+    if (poc !== null) await fs.symlink(poc, command);
+  }
   if (d.claudeBin === null) {
     d.out(
       'Claude Code was not found, so the friday MCP server was not removed. Run: claude mcp remove --scope user friday',
     );
   } else {
     await unregisterMcp(d);
-  }
-  const command = commandPathFor(d.home);
-  const text = await fs.readFile(command, 'utf8').catch(() => null);
-  if (text !== null && text.split('\n')[1] === LAUNCHER_MARKER) {
-    const poc = record?.poc_bin ?? null;
-    await fs.rm(command, { force: true });
-    if (poc !== null && (await exists(poc))) await fs.symlink(poc, command);
   }
   await fs.rm(installRecordPath(), { force: true });
 }

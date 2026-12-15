@@ -196,14 +196,60 @@ describe('install order and refusals', () => {
     assert.ok(!fs.existsSync(command));
   });
 
-  it('uninstalls without a record and without claude', async () => {
-    const { sys, command } = setup();
+  it('uninstalls without a record and without claude, restoring the POC named in the launcher', async () => {
+    const { sys, poc, command } = setup();
     await installService(sys.deps());
     fs.rmSync(installRecordPath());
     const lines: string[] = [];
     await uninstallService(sys.deps({ claudeBin: null, out: (l) => lines.push(l) }));
     assert.match(lines.join('\n'), /claude mcp remove --scope user friday/);
+    assert.equal(fs.realpathSync(command), fs.realpathSync(poc.pocBin));
+  });
+
+  it('falls back to the recorded POC when the launcher names one that is gone', async () => {
+    const { sys, command } = setup();
+    await installService(sys.deps());
+    const alt = path.join(sys.home, 'alt-poc');
+    fs.writeFileSync(alt, '#!/bin/sh\n', { mode: 0o755 });
+    const record = JSON.parse(fs.readFileSync(installRecordPath(), 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(installRecordPath(), JSON.stringify({ ...record, poc_bin: alt }));
+    const text = fs.readFileSync(command, 'utf8').replace(/^POC='.*'$/m, "POC='/nowhere/friday'");
+    fs.writeFileSync(command, text);
+    await uninstallService(sys.deps());
+    assert.equal(fs.realpathSync(command), fs.realpathSync(alt));
+  });
+
+  it('falls back to the default POC path when the launcher and the record name missing ones', async () => {
+    const { sys, poc, command } = setup();
+    await installService(sys.deps());
+    fs.rmSync(installRecordPath());
+    const text = fs.readFileSync(command, 'utf8').replace(/^POC='.*'$/m, "POC='/nowhere/friday'");
+    fs.writeFileSync(command, text);
+    await uninstallService(sys.deps());
+    assert.equal(fs.realpathSync(command), fs.realpathSync(poc.pocBin));
+  });
+
+  it('removes the command when no POC path named anywhere exists', async () => {
+    const { sys, poc, command } = setup();
+    await installService(sys.deps());
+    fs.rmSync(path.join(poc.pocDir, '..', '..'), { recursive: true });
+    await uninstallService(sys.deps());
     assert.ok(!fs.existsSync(command));
+  });
+
+  it('never replaces a foreign symlink or a file that merely names a POC on uninstall', async () => {
+    const { sys, poc, command } = setup();
+    await installService(sys.deps());
+    fs.rmSync(command);
+    fs.writeFileSync(command, `#!/bin/sh\nPOC='${poc.pocBin}'\n`);
+    await uninstallService(sys.deps());
+    assert.equal(fs.readFileSync(command, 'utf8'), `#!/bin/sh\nPOC='${poc.pocBin}'\n`);
+    fs.rmSync(command);
+    fs.symlinkSync('/bin/ls', command);
+    await installService(sys.deps()).catch(() => undefined);
+    assert.equal(fs.readlinkSync(command), '/bin/ls');
+    await uninstallService(sys.deps());
+    assert.equal(fs.readlinkSync(command), '/bin/ls');
   });
 
   it('reinstalls over a launcher using the recorded POC only while it exists', async () => {
@@ -245,5 +291,53 @@ describe('taking over the command name', () => {
     const v1 = await runCommand('/bin/sh', [command, 'status'], { env });
     assert.equal(v1.code, 3);
     assert.match(v1.stderr, /Friday's engine is not running/);
+  });
+
+  it('restores the POC link on uninstall after a failed mcp add left no record', async () => {
+    const { sys, poc, command } = setup();
+    const base = sys.deps();
+    const failing = sys.deps({
+      run: (cmd, args, opts) =>
+        cmd.endsWith('claude') && args[1] === 'add'
+          ? Promise.resolve({
+              code: 1,
+              signal: null,
+              stdout: '',
+              stderr: 'boom',
+              timedOut: false,
+              aborted: false,
+              overflowed: false,
+            })
+          : base.run(cmd, args, opts),
+    });
+    await assert.rejects(installService(failing), /claude mcp add failed/);
+    assert.equal(readInstallRecord(), null);
+    assert.ok(!fs.lstatSync(command).isSymbolicLink());
+    await uninstallService(sys.deps());
+    assert.equal(fs.realpathSync(command), fs.realpathSync(poc.pocBin));
+  });
+
+  it('leaves no service loaded when uninstall follows an install that failed after bootstrap', async () => {
+    const { sys } = setup();
+    const base = sys.deps();
+    const failing = sys.deps({
+      run: (cmd, args, opts) =>
+        cmd.endsWith('claude') && args[1] === 'add'
+          ? Promise.resolve({
+              code: 1,
+              signal: null,
+              stdout: '',
+              stderr: 'boom',
+              timedOut: false,
+              aborted: false,
+              overflowed: false,
+            })
+          : base.run(cmd, args, opts),
+    });
+    await assert.rejects(installService(failing));
+    assert.ok(sys.loaded.size > 0);
+    await uninstallService(sys.deps());
+    assert.equal(sys.loaded.size, 0);
+    assert.ok(!fs.existsSync(plistPath(sys.home)));
   });
 });

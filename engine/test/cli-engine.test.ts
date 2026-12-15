@@ -149,6 +149,14 @@ describe('friday command against fixtures', () => {
     }
   });
 
+  it('shows the service state and the log folder when status finds the engine down', async () => {
+    tempRoot();
+    const r = rig();
+    assert.equal(await runCli(['status'], r.deps), EXIT.notRunning);
+    assert.match(r.err(), /Service: com\.gravitycar\.friday\.engine, not loaded/);
+    assert.match(r.err(), /Logs: /);
+  });
+
   it('rethrows an unknown failure instead of printing a friendly line', async () => {
     const r = rig({ call: () => Promise.reject(new TypeError('boom')) });
     await assert.rejects(runCli(['status'], r.deps), TypeError);
