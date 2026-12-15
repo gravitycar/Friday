@@ -23,7 +23,19 @@ struct TaskListTab: View {
                 case .rows(let rows):
                     List(selection: selection) {
                         ForEach(rows, id: \.handle) { row in
-                            TaskRowView(display: TaskRowDisplay(row)).tag(row.handle)
+                            TaskRowView(
+                                display: TaskRowDisplay(row), error: model.actions.error(for: row.handle)
+                            ) {
+                                ItemActionBar(row: row, actions: model.actions)
+                            }
+                            .tag(row.handle)
+                            .contextMenu {
+                                ForEach(model.actions.buttons(for: row), id: \.self) { action in
+                                    Button(DetailText.label(action)) {
+                                        Task { await model.actions.perform(action, on: row) }
+                                    }
+                                }
+                            }
                         }
                     }
                 case let content:
@@ -31,7 +43,7 @@ struct TaskListTab: View {
                 }
             }
             .frame(minWidth: 420)
-            DetailPlaceholder(selection: selection.wrappedValue)
+            TaskDetailView(model: model, tab: tab, selection: selection.wrappedValue)
                 .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
         }
     }

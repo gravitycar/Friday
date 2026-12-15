@@ -42,4 +42,29 @@ import Testing
             contentsOf: RepoPaths.sourcesURL.appendingPathComponent("Friday/TaskListTab.swift"), encoding: .utf8)
         #expect(list.contains("id: \\.handle"))
     }
+
+    @Test func untrustedTextIsNeverParsedAsMarkdownOrLinks() throws {
+        for file in try sourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.lowercased().contains("markdown"), "\(file.lastPathComponent) mentions markdown")
+            #expect(!text.contains("AttributedString"), "\(file.lastPathComponent) builds attributed text")
+            #expect(!text.contains("LocalizedStringKey"), "\(file.lastPathComponent) uses localized keys")
+        }
+    }
+
+    @Test func nothingIsOpenedOrScriptedExceptThroughTheInjectedSeams() throws {
+        var openers: [String] = []
+        for file in try sourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for word in [
+                "NSWorkspace.shared.open", "activateFileViewerSelecting", "NSAppleScript", "/usr/bin/osascript",
+            ]
+            where text.contains(word) { openers.append("\(file.lastPathComponent):\(word)") }
+        }
+        #expect(
+            Set(openers) == [
+                "OpenTarget.swift:NSWorkspace.shared.open", "OpenTarget.swift:activateFileViewerSelecting",
+                "TerminalLauncher.swift:/usr/bin/osascript",
+            ])
+    }
 }

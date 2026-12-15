@@ -4,6 +4,21 @@ import Testing
 @testable import FridayKit
 
 @MainActor
+private func inertActions(_ loop: RefreshLoop) -> ItemActions {
+    ItemActions(
+        change: { _, _ in }, resume: { _ in throw CancellationError() }, refresh: loop,
+        terminal: InertTerminal(), opener: InertOpener())
+}
+
+private struct InertTerminal: TerminalOpening {
+    func open(_ command: String) async throws {}
+}
+
+private struct InertOpener: URLOpening {
+    func open(_ target: OpenTarget) throws {}
+}
+
+@MainActor
 private struct Rig {
     let needs: Script<TaskList>
     let handled: Script<HandledList>
@@ -19,7 +34,10 @@ private struct Rig {
         model = MainWindowModel(
             needsMe: NeedsMeFeed(fetch: { try await needs.run() }),
             handled: HandledFeed(fetch: { _ in try await handled.run() }, calendar: losAngeles()),
-            refresh: loop)
+            refresh: loop,
+            needsMeDetail: TaskDetailFeed(fetch: { _ in throw CancellationError() }),
+            handledDetail: TaskDetailFeed(fetch: { _ in throw CancellationError() }),
+            actions: inertActions(loop))
     }
 
     func tick() async {
@@ -167,7 +185,10 @@ private struct Rig {
                     }
                     return fresh
                 }, calendar: losAngeles()),
-            refresh: loop)
+            refresh: loop,
+            needsMeDetail: TaskDetailFeed(fetch: { _ in throw CancellationError() }),
+            handledDetail: TaskDetailFeed(fetch: { _ in throw CancellationError() }),
+            actions: inertActions(loop))
         loop.refreshNow()
         await settle { await hold.arrivals == 1 }
         await model.handled.setFilter(HandledFilter(search: "ion"))
