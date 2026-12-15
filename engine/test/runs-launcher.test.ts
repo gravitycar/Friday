@@ -6,7 +6,7 @@ import { runFilesRoot, snapshotsRoot } from '../src/paths.js';
 import { HostNotAllowedError } from '../src/runs/errors.js';
 import { NO_REPORT_NOTE } from '../src/runs/outcome.js';
 import { sweepRunFiles } from '../src/runs/launcher.js';
-import { fakeClaude, fixtureLines, waitForFile } from './support/fake-claude.js';
+import { fakeClaude, fakeClaudePids, fixtureLines, waitForFile } from './support/fake-claude.js';
 import { AD_HOC_MD, makeJobCheckout, makeRunRig } from './support/run-rig.js';
 import { loadJob } from '../src/jobs/job-file.js';
 import { restoreRoot } from './support/temp-root.js';
@@ -75,6 +75,23 @@ describe('MacRunLauncher', { timeout: 60_000 }, () => {
     const env = fs.readFileSync(path.join(rig.dump, 'env'), 'utf8');
     assert.ok(!env.includes('GITLAB_TOKEN'));
     assert.ok(env.includes('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1'));
+  });
+
+  it('tags the agent with its run key and records the spawned pid on the run row', async () => {
+    const rig = await makeRunRig();
+    const hold = path.join(path.dirname(rig.dump), 'go');
+    const pending = rig
+      .launcher({ lines: fixtureLines('success'), holdUntil: hold })
+      .run({ task: rig.task, job: rig.job });
+    await waitForFile(path.join(rig.dump, 'argv'));
+    await waitForFile(path.join(rig.dump, 'pid'));
+    const [open] = rig.store.runs.open();
+    assert.match(open?.run_key ?? '', new RegExp(`^${rig.task.handle}-\\d{14}-[0-9a-f]{4}$`));
+    assert.equal(open?.pid, fakeClaudePids(rig.dump).claude);
+    const env = fs.readFileSync(path.join(rig.dump, 'env'), 'utf8').split('\n');
+    assert.ok(env.includes(`FRIDAY_RUN=${open?.run_key}`));
+    fs.writeFileSync(hold, '');
+    await pending;
   });
 
   it('returns null and leaves the run open on shutdown', async () => {

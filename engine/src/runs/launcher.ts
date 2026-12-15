@@ -110,6 +110,7 @@ export class MacRunLauncher {
         job_commit: snap.commit,
         job_folder_dirty: snap.dirty,
         is_retry: req.isRetry ?? false,
+        run_key: runKey,
       });
       const binding = bindings.issue({
         task: task.handle,
@@ -187,7 +188,7 @@ export class MacRunLauncher {
           user: os.userInfo().username,
           path: buildMacPath(path.dirname(this.deps.claudeBin), extras.pathDirs ?? [], SAFE_PATH),
           tmpdir: os.tmpdir(),
-          ...(extras.env === undefined ? {} : { extraEnv: extras.env }),
+          extraEnv: { ...extras.env, FRIDAY_RUN: runKey },
         });
         assertNoServiceToken(env);
         args = buildClaudeArgs({
@@ -217,6 +218,7 @@ export class MacRunLauncher {
         },
       });
       running.proc = proc;
+      if (proc.pid !== undefined) store.runs.setProcess(run.id, proc.pid);
       const exec = await proc.result;
       const reason: unknown = req.signal?.reason;
       const stopReason: StopReason | null = exec.aborted

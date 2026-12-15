@@ -200,6 +200,7 @@ export class BartlebyRemote implements BartlebyRemoteApi {
     o: { timeoutMs: number; onStdoutLine: (l: string) => void; onStderrLine: (l: string) => void },
   ): RunningProcess {
     return startProcess(this.o.sshBin ?? 'ssh', this.sshArgs('worker', 'run', [runKey]), {
+      env: { ...process.env, FRIDAY_RUN: runKey },
       timeoutMs: o.timeoutMs,
       onStdoutLine: o.onStdoutLine,
       onStderrLine: o.onStderrLine,

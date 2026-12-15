@@ -37,6 +37,8 @@ import { findReviewerSkill } from './jobs/reviews/reviewer-skill.js';
 import { resolveReviewerTools } from './jobs/reviews/tools.js';
 import { MacHost, resolveClaudeBin } from './queue/mac-host.js';
 import { RunQueue } from './queue/queue.js';
+import type { OrphanDeps } from './queue/orphans.js';
+import { realOrphanDeps } from './runs/orphan-ps.js';
 import { recoverInterruptedRuns } from './queue/recovery.js';
 import type { HostLauncher } from './queue/types.js';
 import { RunBindings } from './runs/bindings.js';
@@ -92,6 +94,7 @@ export interface EngineOptions {
   mcpLaunch?: McpLaunch | null;
   launchers?: Partial<Record<Host, HostLauncher>>;
   bartlebyRemote?: BartlebyRemoteApi;
+  orphans?: OrphanDeps;
   handback?: HandbackProcessor;
   finishHooks?: FinishHooks;
   api?: { socketPath?: string; bartleby?: BartlebyResumeTarget } | false;
@@ -209,7 +212,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
     });
 
     await sweepRunFiles();
-    recoverInterruptedRuns(store, log.child('recovery'));
+    const recovered = await recoverInterruptedRuns(store, log.child('recovery'), opts.orphans ?? realOrphanDeps());
     const bindings = new RunBindings();
     const claudeBin = opts.claudeBin === undefined ? resolveClaudeBin() : opts.claudeBin;
     const mcpLaunch = opts.mcpLaunch === undefined ? defaultMcpLaunch() : opts.mcpLaunch;
@@ -232,11 +235,13 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
           })
         : null;
     let keeper: BartlebyCloneKeeper | null = null;
+    let leftoverRemote: BartlebyRemoteApi | null = null;
     let launchers = opts.launchers;
     if (launchers === undefined || opts.bartlebyRemote !== undefined) {
       const remote =
         opts.bartlebyRemote ??
         new BartlebyRemote({ host: () => settings.current().bartleby.ssh_host, log: log.child('bartleby') });
+      leftoverRemote = remote;
       const bartleby = new BartlebyHost({
         launcher: new BartlebyRunLauncher({
           store,
@@ -291,6 +296,11 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
         }
       })();
       undo.push({ name: 'stop the Bartleby clone sweep', run: () => keepLoop });
+    }
+    if (recovered.bartlebyInterrupted > 0 && leftoverRemote !== null) {
+      leftoverRemote.stopAll().catch((e: unknown) => {
+        log.child('recovery').warn('could not stop leftover Bartleby processes', { error: String(e) });
+      });
     }
     const queue = new RunQueue({
       store,

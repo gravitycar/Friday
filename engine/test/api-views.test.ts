@@ -197,6 +197,8 @@ describe('RUN_OUTCOME_TEXT and toRunSummary', () => {
     job_commit: 'abcdef0123',
     job_folder_dirty: false,
     is_retry: false,
+    run_key: null,
+    pid: null,
     ...over,
   });
 

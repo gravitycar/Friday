@@ -33,6 +33,36 @@ describe('store database', () => {
     again.close();
   });
 
+  it('applies migration 4 to an existing version 3 database and keeps its runs', () => {
+    const { store, file, reopen } = testStore();
+    const task = store.tasks.create({ job: 'rebases', ref: 'g/r!1', subject: 's', created_by: 'mike' });
+    store.runs.start({ task: task.handle, host: 'mac', folder: '/x', job_commit: 'abcdef1', job_folder_dirty: false });
+    store.close();
+    const old = new Database(file);
+    old.exec('ALTER TABLE runs DROP COLUMN run_key; ALTER TABLE runs DROP COLUMN pid;');
+    old.pragma('user_version = 3');
+    old.close();
+    const again = reopen();
+    const [run] = again.runs.open();
+    assert.equal(run?.run_key, null);
+    assert.equal(run?.pid, null);
+    assert.equal(again.runs.setProcess(run?.id ?? 0, 77).pid, 77);
+    again.close();
+    const check = new Database(file);
+    assert.equal(check.pragma('user_version', { simple: true }), 4);
+    const cols = (check.pragma('table_info(runs)') as { name: string; type: string; notnull: number }[]).filter((c) =>
+      ['run_key', 'pid'].includes(c.name),
+    );
+    assert.deepEqual(
+      cols.map((c) => [c.name, c.type, c.notnull]),
+      [
+        ['run_key', 'TEXT', 0],
+        ['pid', 'INTEGER', 0],
+      ],
+    );
+    check.close();
+  });
+
   it('refuses a newer database', () => {
     const { store, file } = testStore();
     store.close();

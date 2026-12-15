@@ -9,6 +9,7 @@ import { createLogger } from '../src/log.js';
 import { EngineClient } from '../src/api/client.js';
 import { ApiSocketInUseError } from '../src/api/errors.js';
 import { apiSocketPath, runFilesRoot } from '../src/paths.js';
+import type { OrphanDeps } from '../src/queue/orphans.js';
 import { RETRY_NOTE } from '../src/queue/recovery.js';
 import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
 import { BartlebyUnreachableError } from '../src/bartleby/errors.js';
@@ -328,5 +329,107 @@ describe('startEngine', () => {
     } finally {
       await handle.stop('test');
     }
+  });
+
+  describe('recovery of leftover agents', () => {
+    const orphanDeps = (events: string[], delayMs = 0): OrphanDeps => {
+      let alive = true;
+      return {
+        list: async () => {
+          await new Promise((r) => setTimeout(r, delayMs));
+          events.push('list');
+          return alive ? [{ pid: 900, pgid: 900, command: 'claude FRIDAY_RUN=tk_k-1-abcd' }] : [];
+        },
+        kill: (target, signal) => {
+          events.push(`kill:${target}:${signal}`);
+          alive = false;
+        },
+        sleep: () => Promise.resolve(),
+      };
+    };
+
+    it('finishes ending a leftover agent before the queue starts', async () => {
+      const { opts } = await options();
+      const t = testStore();
+      const task = t.store.tasks.create({ job: 'reviews', ref: 'g/p!1', subject: 's', created_by: 'job' });
+      const run = t.store.runs.start({
+        task: task.handle,
+        host: 'mac',
+        folder: '/x',
+        job_commit: 'abcdef0123',
+        job_folder_dirty: false,
+        run_key: 'tk_k-1-abcd',
+      });
+      t.store.runs.setProcess(run.id, 900);
+      const events: string[] = [];
+      const mac = new FakeLauncher('mac');
+      const handle = await startEngine({
+        ...opts,
+        store: t.store,
+        launchers: { mac },
+        orphans: orphanDeps(events, 80),
+      });
+      assert.deepEqual(events.slice(0, 3), ['list', 'kill:-900:SIGTERM', 'kill:900:SIGTERM']);
+      assert.equal(events.includes('kill:-900:SIGKILL'), false);
+      for (let i = 0; i < 100 && mac.requests.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+      assert.equal(mac.requests[0]?.isRetry, true);
+      await handle.stop('test');
+    });
+
+    async function interruptedBartlebyRun(remote: FakeBartlebyRemote): Promise<{
+      handle: Awaited<ReturnType<typeof startEngine>>;
+      lines: Record<string, unknown>[];
+      status: () => string;
+    }> {
+      const { opts, lines } = await options();
+      const checkout = await makeJobsCheckout();
+      const t = testStore();
+      const task = t.store.tasks.create({
+        job: 'ad-hoc',
+        ref: 'adhoc-1',
+        subject: 's',
+        created_by: 'mike',
+        prompt: 'x',
+        run_host: 'bartleby',
+      });
+      t.store.runs.start({
+        task: task.handle,
+        host: 'bartleby',
+        folder: '/x',
+        job_commit: 'abcdef0123',
+        job_folder_dirty: false,
+        run_key: 'tk_k-1-abcd',
+      });
+      const handle = await startEngine({
+        ...opts,
+        store: t.store,
+        bartlebyRemote: remote,
+        orphans: orphanDeps([]),
+        settingsLoader: () => Promise.resolve({ ...DEFAULT_ENGINE_SETTINGS, checkout_path: checkout }),
+      });
+      for (let i = 0; i < 600 && !remote.calls.includes('prepare'); i++) {
+        handle.context.queue.wake();
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return { handle, lines, status: () => t.store.tasks.get(task.handle).status };
+    }
+
+    it('sends one stop to Bartleby before the retry prepares', async () => {
+      const remote = new FakeBartlebyRemote();
+      const { handle } = await interruptedBartlebyRun(remote);
+      assert.equal(remote.calls.filter((c) => c === 'stopAll').length, 1);
+      assert.ok(remote.calls.indexOf('stopAll') < remote.calls.indexOf('prepare'));
+      assert.ok(remote.calls.indexOf('prepare') > 0);
+      await handle.stop('test');
+    });
+
+    it('logs a warning and still retries when the stop to Bartleby fails', async () => {
+      const remote = new FakeBartlebyRemote();
+      remote.failures.set('stopAll', new BartlebyUnreachableError('down'));
+      const { handle, lines } = await interruptedBartlebyRun(remote);
+      assert.ok(lines.some((l) => l['msg'] === 'could not stop leftover Bartleby processes' && l['level'] === 'warn'));
+      assert.ok(remote.calls.includes('prepare'));
+      await handle.stop('test');
+    });
   });
 });

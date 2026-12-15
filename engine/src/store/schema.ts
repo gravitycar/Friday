@@ -88,4 +88,9 @@ const MIGRATION_3 = `
 ALTER TABLE tasks ADD COLUMN run_host TEXT CHECK (run_host IS NULL OR run_host IN ('mac','bartleby'));
 `;
 
-export const MIGRATIONS: readonly string[] = [MIGRATION_1, MIGRATION_2, MIGRATION_3];
+const MIGRATION_4 = `
+ALTER TABLE runs ADD COLUMN run_key TEXT;
+ALTER TABLE runs ADD COLUMN pid INTEGER;
+`;
+
+export const MIGRATIONS: readonly string[] = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];

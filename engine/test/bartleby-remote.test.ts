@@ -32,6 +32,7 @@ function fakeTool(
     [
       '#!/bin/sh',
       `{ for a in "$@"; do printf '%s\\n' "$a"; done; echo '---'; } >> '${log}'`,
+      `printf '%s\\n' "$FRIDAY_RUN" >> '${path.join(dir, `${name}.env`)}'`,
       `if [ "$1" = "-b" ]; then cp "$2" '${batch}'; fi`,
       `cat '${out}'`,
       `cat '${path.join(dir, `${name}.err`)}' >&2`,
@@ -280,6 +281,17 @@ describe('BartlebyRemote steps', () => {
     assert.deepEqual(out, ['one', 'two']);
     assert.deepEqual(err, ['warn']);
     assert.deepEqual(r.ssh.calls(), [[...SSH_OPTS, HOST, ...WORKER, 'run', KEY]]);
+  });
+
+  it('tags the local ssh of a run with the run key', async () => {
+    const r = rig();
+    const proc = r.remote.startRun(KEY, {
+      timeoutMs: 10_000,
+      onStdoutLine: () => undefined,
+      onStderrLine: () => undefined,
+    });
+    await proc.result;
+    assert.equal(fs.readFileSync(path.join(r.dir, 'ssh.env'), 'utf8'), `${KEY}\n`);
   });
 });
 

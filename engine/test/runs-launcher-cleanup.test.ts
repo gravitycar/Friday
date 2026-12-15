@@ -45,7 +45,7 @@ describe('fake claude cleanup', { timeout: 60_000 }, () => {
     const rig = await makeRunRig();
     const hold = path.join(path.dirname(rig.dump), 'never');
     const run = rig
-      .launcher({ lines: fixtureLines('success'), holdUntil: hold, grandchild: true }, { timeoutMs: 1500 })
+      .launcher({ lines: fixtureLines('success'), holdUntil: hold, grandchild: true }, { timeoutMs: 6000 })
       .run({ task: rig.task, job: rig.job });
     await waitForFile(path.join(rig.dump, 'grandchild'));
     const pids = fakeClaudePids(rig.dump);

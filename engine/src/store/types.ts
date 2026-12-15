@@ -68,6 +68,8 @@ export interface RunRecord {
   job_commit: string;
   job_folder_dirty: boolean;
   is_retry: boolean;
+  run_key: string | null;
+  pid: number | null;
 }
 
 export interface StartRunInput {
@@ -77,6 +79,7 @@ export interface StartRunInput {
   job_commit: string;
   job_folder_dirty: boolean;
   is_retry?: boolean;
+  run_key?: string | null;
 }
 
 export interface EndRunInput {

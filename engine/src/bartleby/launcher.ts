@@ -250,6 +250,7 @@ export class BartlebyRunLauncher {
         job_commit: snapCommit,
         job_folder_dirty: snapDirty,
         is_retry: req.isRetry,
+        run_key: runKey,
       });
       store.handled.mark(task.job, `bartleby-clone:${handle}`, workDir);
       try {
@@ -336,6 +337,7 @@ export class BartlebyRunLauncher {
       },
     });
     running.stop = () => proc.stop();
+    if (proc.pid !== undefined) store.runs.setProcess(runId, proc.pid);
     const onAbort = (): void => {
       void remote
         .stopAll()

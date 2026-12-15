@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { NotApprovedError, RunAlreadyEndedError, RunAlreadyOpenError } from '../../src/store/errors.js';
+import {
+  NotApprovedError,
+  RunAlreadyEndedError,
+  RunAlreadyOpenError,
+  RunNotFoundError,
+} from '../../src/store/errors.js';
 import { restoreRoot } from '../support/temp-root.js';
 import { testStore } from '../support/store.js';
 
@@ -73,5 +78,31 @@ describe('run log', () => {
     assert.equal(marked[0]?.outcome, 'interrupted');
     assert.equal(again.tasks.get(task.handle).status, 'in progress');
     again.close();
+  });
+
+  it('stores the run key at start and the process id when it is set, and returns both when interrupted', () => {
+    const { store, task, reopen } = setup();
+    const run = store.runs.start({ task: task.handle, ...RUN, run_key: 'tk_x-20261215-abcd' });
+    assert.equal(run.run_key, 'tk_x-20261215-abcd');
+    assert.equal(run.pid, null);
+    assert.equal(store.runs.setProcess(run.id, 4242).pid, 4242);
+    store.close();
+    const again = reopen();
+    const [marked] = again.runs.markInterrupted();
+    assert.equal(marked?.run_key, 'tk_x-20261215-abcd');
+    assert.equal(marked?.pid, 4242);
+    again.close();
+  });
+
+  it('keeps run_key and pid null when none is given', () => {
+    const { store, task } = setup();
+    const run = store.runs.start({ task: task.handle, ...RUN });
+    assert.equal(run.run_key, null);
+    assert.equal(run.pid, null);
+  });
+
+  it('rejects a process id for a run that does not exist', () => {
+    const { store } = setup();
+    assert.throws(() => store.runs.setProcess(999, 1), RunNotFoundError);
   });
 });

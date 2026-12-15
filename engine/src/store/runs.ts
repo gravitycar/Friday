@@ -24,10 +24,13 @@ interface RunRow {
   job_commit: string;
   job_folder_dirty: number;
   is_retry: number;
+  run_key: string | null;
+  pid: number | null;
 }
 
 const SELECT = `SELECT r.id, t.handle AS task_handle, r.host, r.folder, r.session_id, r.started_at, r.ended_at,
-  r.cost_usd, r.outcome, r.outcome_detail, r.job_commit, r.job_folder_dirty, r.is_retry
+  r.cost_usd, r.outcome, r.outcome_detail, r.job_commit, r.job_folder_dirty, r.is_retry,
+  r.run_key, r.pid
   FROM runs r JOIN tasks t ON t.id = r.task_id`;
 
 function toRecord(r: RunRow): RunRecord {
@@ -73,8 +76,8 @@ export class RunLog {
       const at = this.now().toISOString();
       const info = this.db
         .prepare(
-          `INSERT INTO runs (task_id, host, folder, started_at, job_commit, job_folder_dirty, is_retry)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO runs (task_id, host, folder, started_at, job_commit, job_folder_dirty, is_retry, run_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           task.id,
@@ -84,6 +87,7 @@ export class RunLog {
           input.job_commit,
           input.job_folder_dirty ? 1 : 0,
           input.is_retry ? 1 : 0,
+          input.run_key ?? null,
         );
       this.db.prepare(`UPDATE tasks SET status = 'in progress', updated_at = ? WHERE id = ?`).run(at, task.id);
       return this.get(Number(info.lastInsertRowid));
@@ -93,6 +97,12 @@ export class RunLog {
   setSession(runId: number, sessionId: string): RunRecord {
     this.get(runId);
     this.db.prepare('UPDATE runs SET session_id = ? WHERE id = ?').run(sessionId, runId);
+    return this.get(runId);
+  }
+
+  setProcess(runId: number, pid: number): RunRecord {
+    this.get(runId);
+    this.db.prepare('UPDATE runs SET pid = ? WHERE id = ?').run(pid, runId);
     return this.get(runId);
   }
 
