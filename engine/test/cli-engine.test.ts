@@ -200,6 +200,18 @@ describe('friday command against fixtures', () => {
     }
   });
 
+  it('prints the token setup result once', async () => {
+    const line = 'GitLab token for mike saved to the Keychain.';
+    const r = rig({
+      tokenSetup: (_kind, io) => {
+        io.output.write(`${line}\n`);
+        return Promise.resolve(line);
+      },
+    });
+    assert.equal(await runCli(['token', 'setup', 'gitlab'], r.deps), EXIT.ok);
+    assert.equal(r.out().split(line).length - 1, 1);
+  });
+
   it('runs the mcp server unbound with nothing on stdout, and refuses an empty-vs-set binding', async () => {
     const r = rig({ env: { FRIDAY_RUN_BINDING: '' } });
     assert.equal(await runCli(['mcp'], r.deps), EXIT.ok);

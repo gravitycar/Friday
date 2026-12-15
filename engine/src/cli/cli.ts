@@ -120,8 +120,7 @@ async function dispatch(args: readonly string[], deps: CliDeps): Promise<number>
         fail(io, 'Usage: friday token setup gitlab|shortcut');
         return EXIT.usage;
       }
-      const message = await deps.tokenSetup(kind, { input: io.stdin, output: io.stdout });
-      say(io, message);
+      await deps.tokenSetup(kind, { input: io.stdin, output: io.stdout });
       return EXIT.ok;
     }
     case 'mcp':

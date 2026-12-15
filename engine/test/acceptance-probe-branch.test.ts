@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { FIXTURE_LABEL, lastSeedPath, projectPath } from '../scripts/friday-tests/config.js';
 import { WorkClone } from '../scripts/friday-tests/git.js';
 import { syncMain } from '../scripts/friday-tests/seed.js';
+import { BartlebyRunnerError } from '../src/bartleby/errors.js';
 import {
   PreflightFailedError,
   assertBartlebyReady,
@@ -268,6 +269,26 @@ describe('preflight', () => {
 
   it('refuses an unready Bartleby without node', async () => {
     await assert.rejects(assertBartlebyReady(new FakeBartlebyRemote({ nodeReady: false })), /no node toolchain/);
+  });
+
+  it('says the runner is not installed when the remote reports it missing', async () => {
+    const remote = new FakeBartlebyRemote();
+    remote.ping = () =>
+      Promise.reject(
+        new BartlebyRunnerError('ping', 127, 'bash: line 1: /srv/quickwin/bin/friday-stage: No such file or directory'),
+      );
+    await assert.rejects(
+      assertBartlebyReady(remote),
+      (e: unknown) =>
+        e instanceof PreflightFailedError &&
+        e.message === 'The Bartleby runner is not installed. Run bartleby/provision.sh.',
+    );
+  });
+
+  it('passes other runner failures through unchanged', async () => {
+    const remote = new FakeBartlebyRemote();
+    remote.ping = () => Promise.reject(new BartlebyRunnerError('ping', 1, 'boom'));
+    await assert.rejects(assertBartlebyReady(remote), /exit 1: boom/);
   });
 
   it('refuses while a Resume session is open, naming its handle', async () => {

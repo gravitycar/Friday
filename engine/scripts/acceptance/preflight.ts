@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import type { EngineStatus } from '../../src/api/contract.js';
+import { BartlebyRunnerError } from '../../src/bartleby/errors.js';
 import type { BartlebyRemoteApi } from '../../src/bartleby/remote.js';
 import { projectPath } from '../friday-tests/config.js';
 import type { FixtureApi } from '../friday-tests/api.js';
@@ -48,7 +49,15 @@ export async function assertFixturesSeeded(api: FixtureApi): Promise<SeedFile> {
 }
 
 export async function assertBartlebyReady(remote: BartlebyRemoteApi): Promise<void> {
-  const answer = await remote.ping();
+  let answer: Awaited<ReturnType<BartlebyRemoteApi['ping']>>;
+  try {
+    answer = await remote.ping();
+  } catch (e) {
+    if (e instanceof BartlebyRunnerError && (e.code === 127 || /No such file/i.test(e.stderrTail))) {
+      throw new PreflightFailedError('The Bartleby runner is not installed. Run bartleby/provision.sh.');
+    }
+    throw e;
+  }
   if (!answer.node) throw new PreflightFailedError('Bartleby has no node toolchain; run bartleby/provision.sh.');
   const sessions = await remote.resumeSessions();
   if (sessions.length > 0) {

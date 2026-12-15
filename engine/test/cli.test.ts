@@ -26,8 +26,9 @@ function rig(env: NodeJS.ProcessEnv = {}) {
     env,
     call: callEngine,
     service: () => sys.deps(),
-    tokenSetup: (kind) => {
+    tokenSetup: (kind, tio) => {
       calls.token.push(kind);
+      tio.output.write('stored\n');
       return Promise.resolve('stored');
     },
     mcp: () => {

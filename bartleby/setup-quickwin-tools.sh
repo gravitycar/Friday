@@ -45,14 +45,21 @@ copy_toolchain "$HOME/.asdf/installs/golang/1.26.10/go" "$GO_DIR" bin/go
 
 PATH="$NODE_DIR/bin:$PATH" "$NODE_DIR/bin/corepack" enable --install-directory "$NODE_DIR/bin"
 
-command -v claude >/dev/null 2>&1 || { echo "setup-quickwin-tools: claude is not installed for $(id -un)" >&2; exit 1; }
+if [ -x "$HOME/.local/bin/claude" ]; then
+  claude_cmd="$HOME/.local/bin/claude"
+elif claude_cmd=$(command -v claude 2>/dev/null) && [ -n "$claude_cmd" ]; then
+  :
+else
+  echo "setup-quickwin-tools: claude is not installed for $(id -un): not at $HOME/.local/bin/claude and not on PATH ($PATH)" >&2
+  exit 1
+fi
 for d in /srv/quickwin/toolchains/claude /srv/quickwin/toolchains/claude/bin; do
   [ ! -L "$d" ] || { echo "setup-quickwin-tools: $d is a symlink" >&2; exit 1; }
 done
-src=$(readlink -f "$(command -v claude)")
+src=$(readlink -f "$claude_cmd")
 install -D -m 0755 "$src" "$CLAUDE_BIN.new"
 mv -f "$CLAUDE_BIN.new" "$CLAUDE_BIN"
-mine=$(claude --version)
+mine=$("$claude_cmd" --version)
 theirs=$("$CLAUDE_BIN" --version)
 [ "$mine" = "$theirs" ] || { echo "setup-quickwin-tools: installed claude reports $theirs, expected $mine" >&2; exit 1; }
 

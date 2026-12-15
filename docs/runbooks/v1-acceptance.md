@@ -19,8 +19,12 @@ Cost: one Mac probe run and four Bartleby runs on sonnet, each capped at 1 USD. 
 
 1. `npm --prefix engine run service:install`
 2. Paste the POC audit it prints into the results section below.
-3. If the runner on Bartleby is out of date (`ping` says so), run `bartleby/provision.sh`.
-4. The POC's global guard plugin (`friday@mike-maps`, in `~/.claude/plugins/cache/mike-maps/friday/0.1.0`) must stay disabled. If it loads in a probe run, the Mac `init-fields` check fails with an unexpected plugin. FRI-30 removes it.
+3. Store the engine's tokens in the Keychain: `friday token setup gitlab` (a personal access token with the `api` scope) and `friday token setup shortcut`. Neither is printed.
+4. Run `bartleby/provision.sh` (first session, or when preflight says the runner is not installed or out of date). It needs passwordless `sudo -n` for `mike` on Bartleby and is safe to rerun.
+5. If provisioning's audit reports a missing or rejected `quickwin` token, install it (each asks for the token without showing it, then checks it):
+   - Claude: make one with `claude setup-token`, then `ssh -t bartleby.local bash .friday-provision/install-quickwin-secrets.sh claude`
+   - GitLab read (scopes `read_api`, `read_repository`): `ssh -t bartleby.local bash .friday-provision/install-quickwin-secrets.sh gitlab-read`
+6. The POC's global guard plugin (`friday@mike-maps`, in `~/.claude/plugins/cache/mike-maps/friday/0.1.0`) must stay disabled. If it loads in a probe run, the Mac `init-fields` check fails with an unexpected plugin. FRI-30 removes it.
 
 ## 2. Fixtures
 
