@@ -16,8 +16,8 @@ const EXTRA_ENV_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
 const RESERVED_ENV_NAMES = new Set(['PATH', 'HOME', 'USER', 'TMPDIR']);
 
 const LOGIN_TOKEN_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
-const TOKEN_KEY_RE = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE|CREDENTIAL|AUTH_SOCK/i;
-const TOKEN_VALUE_RE = /glpat-|gldt-|glrt-/;
+export const SERVICE_TOKEN_KEY_RE = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE|CREDENTIAL|AUTH_SOCK/i;
+export const SERVICE_TOKEN_VALUE_RE = /glpat-|gldt-|glrt-/;
 
 export function buildAgentEnv(i: AgentEnvInput): Record<string, string> {
   if (i.claudeOAuthToken !== undefined && i.host !== 'bartleby')
@@ -50,9 +50,9 @@ export function buildAgentEnv(i: AgentEnvInput): Record<string, string> {
 
 export function assertNoServiceToken(env: Readonly<Record<string, string>>): void {
   for (const [key, value] of Object.entries(env)) {
-    if (key !== LOGIN_TOKEN_KEY && TOKEN_KEY_RE.test(key))
+    if (key !== LOGIN_TOKEN_KEY && SERVICE_TOKEN_KEY_RE.test(key))
       throw new AgentEnvError(`The agent environment may not carry ${key}.`);
-    if (TOKEN_VALUE_RE.test(value)) throw new AgentEnvError(`The value of ${key} looks like a GitLab token.`);
+    if (SERVICE_TOKEN_VALUE_RE.test(value)) throw new AgentEnvError(`The value of ${key} looks like a GitLab token.`);
   }
 }
 
@@ -62,4 +62,10 @@ export function buildMacPath(claudeDir: string, extraDirs: readonly string[], sa
       throw new AgentEnvError(`The PATH folder ${JSON.stringify(dir)} must be an absolute path without a colon.`);
   }
   return [claudeDir, ...extraDirs, safePath].join(':');
+}
+
+export const MAC_SAFE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+
+export function macAgentPath(claudeBin: string): string {
+  return buildMacPath(path.dirname(claudeBin), [], MAC_SAFE_PATH);
 }

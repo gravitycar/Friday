@@ -75,8 +75,8 @@ export class WorkClone {
     }
   }
 
-  async commitAll(title: string): Promise<string | null> {
-    await this.git(['add', '-A']);
+  async commitAll(title: string, opts: { force?: boolean } = {}): Promise<string | null> {
+    await this.git(['add', ...(opts.force ? ['--force'] : []), '-A']);
     if ((await this.git(['status', '--porcelain'])).trim() === '') return null;
     await this.git(['commit', '--quiet', '--no-verify', '-m', title]);
     return (await this.git(['rev-parse', 'HEAD'])).trim();
