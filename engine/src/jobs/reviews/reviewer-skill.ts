@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { parse } from 'yaml';
 import { JobSnapshotError } from '../../runs/errors.js';
 import { checkSkillFrontMatter } from '../../runs/job-snapshot.js';
 import { assertWorkPath } from '../../workspace/git.js';
@@ -11,6 +12,7 @@ export const REVIEWER_PLUGIN_NAME = 'friday-reviewer';
 
 const MAX_FILES = 2000;
 const MAX_BYTES = 20 * 1024 * 1024;
+const ALLOWED_FRONT_MATTER_KEYS: ReadonlySet<string> = new Set(['name', 'description']);
 const SKIPPED_FOLDERS = new Set(['tests', '__pycache__']);
 const INSTALL_HELP = "Install the MetaRouter Claude plugin for Mike's user.";
 
@@ -118,6 +120,23 @@ async function copyDir(from: string, to: string, stack: readonly string[], tally
   }
 }
 
+function checkFrontMatterKeys(text: string): void {
+  const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  const lines = body.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+  const close = lines.findIndex((l, i) => i > 0 && /^---[ \t]*$/.test(l));
+  if (!body.startsWith('---') || close === -1)
+    throw new ReviewerSkillError('The reviewer skill has no front matter, so it was not copied.');
+  const parsed: unknown = parse(lines.slice(1, close).join('\n'));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+    throw new ReviewerSkillError('The reviewer skill has front matter that is not a mapping.');
+  for (const key of Object.keys(parsed)) {
+    if (!ALLOWED_FRONT_MATTER_KEYS.has(key))
+      throw new ReviewerSkillError(
+        `The reviewer skill declares the front matter key "${key}", which Friday does not allow. Only ${[...ALLOWED_FRONT_MATTER_KEYS].join(' and ')} are accepted.`,
+      );
+  }
+}
+
 export async function snapshotReviewerSkill(src: ReviewerSkillSource, dir: string): Promise<ReviewerSkillSnapshot> {
   assertWorkPath(dir);
   const root = await fs.realpath(src.pluginRoot);
@@ -130,6 +149,7 @@ export async function snapshotReviewerSkill(src: ReviewerSkillSource, dir: strin
     if (e instanceof JobSnapshotError) throw new ReviewerSkillError(e.message);
     throw e;
   }
+  checkFrontMatterKeys(skillText);
   const front = skillText.split(/\r?\n---/)[0] ?? '';
   if (!new RegExp(`^name:\\s*["']?${REVIEWER_SKILL}["']?\\s*$`, 'm').test(front))
     throw new ReviewerSkillError(`The reviewer skill's front matter does not name ${REVIEWER_SKILL}.`);

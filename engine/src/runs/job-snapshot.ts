@@ -100,6 +100,7 @@ export function checkSkillFrontMatter(text: string, skill: string): void {
   for (const key of Object.keys(parsed)) {
     const norm = key.trim().toLowerCase().replace(/_/g, '-');
     if (norm === 'allowed-tools' || norm === '<<') refuseSkill(skill, 'declares allowed-tools');
+    if (norm === 'hooks') refuseSkill(skill, 'declares hooks');
   }
 }
 

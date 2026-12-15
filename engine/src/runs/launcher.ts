@@ -68,6 +68,7 @@ export interface RunReport {
   sessionId: string | null;
   usageLimit: UsageLimitSignal | null;
   permissionDenials: unknown[];
+  finishNotes?: string | null;
 }
 
 function stamp(d: Date): string {
@@ -243,7 +244,7 @@ export class MacRunLauncher {
         log.error('could not record the end of a run', { run: run.id, error: String(e) });
         throw e;
       }
-      return this.report(run.id, end, decision);
+      return { ...this.report(run.id, end, decision), finishNotes: revoked?.finishNotes ?? null };
     } finally {
       if (token !== null) bindings.revoke(token);
       lease.release();

@@ -242,7 +242,7 @@ export function createMcpHandlers(d: McpDeps): Pick<Handlers, McpMethodName> {
         closed = res.changes.filter((c) => c.task.closed_at !== null).map((c) => c.task.handle);
       }
       if (who.kind === 'run') {
-        d.bindings.markReported(who.token);
+        d.bindings.markReported(who.token, params.notes);
         closed = closed.filter((h) => h !== who.task.handle);
       }
       stopClosed(closed);

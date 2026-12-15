@@ -9,6 +9,7 @@ export interface RunBinding {
   job: JobKey;
   runMode: JobMode;
   reported: boolean;
+  finishNotes: string | null;
   expired: boolean;
 }
 
@@ -41,6 +42,7 @@ export class RunBindings {
       job: b.job,
       runMode: b.runMode,
       reported: false,
+      finishNotes: null,
       expired: false,
     };
     this.active.set(binding.token, binding);
@@ -57,9 +59,11 @@ export class RunBindings {
     return found;
   }
 
-  markReported(token: string): void {
+  markReported(token: string, finishNotes?: string): void {
     const binding = this.resolve(token);
-    if (binding) binding.reported = true;
+    if (!binding) return;
+    binding.reported = true;
+    binding.finishNotes = finishNotes ?? null;
   }
 
   revoke(token: string): RunBinding | undefined {

@@ -128,6 +128,16 @@ describe('snapshotJob', () => {
     await assert.rejects(snapshotJob(job, checkout, snapDir), /allowed-tools/);
   });
 
+  it('refuses a skill that declares hooks', async () => {
+    const checkout = await checkoutWithSkills();
+    const job = await load(checkout);
+    fs.writeFileSync(
+      path.join(checkout, 'jobs', 'ad-hoc', 'skills', 'x', 'SKILL.md'),
+      '---\nname: x\nhooks:\n  PreToolUse: []\n---\nbody\n',
+    );
+    await assert.rejects(snapshotJob(job, checkout, snapDir), /hooks/);
+  });
+
   it('leaves a gitignored skill out of the snapshot and keeps the folder clean', async () => {
     const checkout = await checkoutWithSkills();
     fs.writeFileSync(path.join(checkout, '.gitignore'), 'hidden/\n');

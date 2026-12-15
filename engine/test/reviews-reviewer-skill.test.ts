@@ -71,6 +71,20 @@ describe('reviewer skill copy', () => {
     await assert.rejects(snapshotReviewerSkill(src, dir), ReviewerSkillError);
   });
 
+  it('refuses a skill that declares hooks', async () => {
+    const { src, dir } = await setup({
+      skillText: '---\nname: code-reviewer-metarouter\ndescription: x\nhooks:\n  PreToolUse: []\n---\nBody\n',
+    });
+    await assert.rejects(snapshotReviewerSkill(src, dir), /hooks/);
+  });
+
+  it('refuses a front matter key outside name and description', async () => {
+    const { src, dir } = await setup({
+      skillText: '---\nname: code-reviewer-metarouter\ndescription: x\nmodel: opus\n---\nBody\n',
+    });
+    await assert.rejects(snapshotReviewerSkill(src, dir), /"model"/);
+  });
+
   it('refuses a destination path with a space', async () => {
     const { src, root } = await setup();
     await assert.rejects(snapshotReviewerSkill(src, path.join(root, 'a b')));

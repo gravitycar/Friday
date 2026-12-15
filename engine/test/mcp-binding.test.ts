@@ -85,7 +85,9 @@ describe('run binding lifetime', () => {
 });
 
 describe('launcher with the engine API', () => {
-  async function runWith(report: boolean): Promise<{ outcome: string | undefined; status: string }> {
+  async function runWith(
+    report: boolean,
+  ): Promise<{ outcome: string | undefined; finishNotes: string | null | undefined; status: string }> {
     const mcp = await testMcp();
     try {
       const run = await makeRunRig();
@@ -114,6 +116,7 @@ describe('launcher with the engine API', () => {
       };
       const token = config.mcpServers.friday.env.FRIDAY_RUN_BINDING;
       if (report) {
+        await mcp.engine(token).call('mcp.addNote', { text: 'Verdict: ready for approval' });
         const res = await mcp.engine(token).call('mcp.finishTask', { status: 'done-auto', notes: 'All fine.' });
         assert.equal(res.task.status, 'done-auto');
       }
@@ -121,7 +124,11 @@ describe('launcher with the engine API', () => {
       const result = await pending;
       const late = await refusal(mcp.engine(token).call('mcp.addNote', { text: 'late' }));
       assert.equal(late.code, 'not_allowed');
-      return { outcome: result?.outcome, status: mcp.store.tasks.get(task.handle).status };
+      return {
+        outcome: result?.outcome,
+        finishNotes: result?.finishNotes,
+        status: mcp.store.tasks.get(task.handle).status,
+      };
     } finally {
       await mcp.close();
     }
@@ -131,11 +138,13 @@ describe('launcher with the engine API', () => {
     const out = await runWith(true);
     assert.equal(out.outcome, 'reported');
     assert.equal(out.status, 'done-auto');
+    assert.equal(out.finishNotes, 'All fine.');
   });
 
   it('records no_report and escalates when the agent never calls finish_task', async () => {
     const out = await runWith(false);
     assert.equal(out.outcome, 'no_report');
     assert.equal(out.status, 'needs feedback');
+    assert.equal(out.finishNotes, null);
   });
 });

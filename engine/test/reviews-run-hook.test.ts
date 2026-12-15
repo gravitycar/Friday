@@ -23,7 +23,7 @@ import { testStore } from './support/store.js';
 afterEach(restoreRoot);
 
 const REF = `${ION}!5`;
-const report = (outcome: RunReport['outcome'] = 'reported'): RunReport => ({
+const report = (outcome: RunReport['outcome'] = 'reported', finishNotes: string | null = null): RunReport => ({
   runId: 1,
   outcome,
   detail: null,
@@ -31,6 +31,7 @@ const report = (outcome: RunReport['outcome'] = 'reported'): RunReport => ({
   sessionId: null,
   usageLimit: null,
   permissionDenials: [],
+  finishNotes,
 });
 
 async function rig(mode: 'live' | 'dry-run' = 'live') {
@@ -73,10 +74,13 @@ function finish(store: Store, handle: string, notes: string): void {
 }
 
 describe('verdict parsing', () => {
-  it('takes the last verdict line and none when there is no line', () => {
-    assert.equal(parseVerdict('Verdict: changes needed\nx\nVerdict: ready for approval'), 'ready');
+  it('reads only the first non-empty line of the finish note', () => {
+    assert.equal(parseVerdict('Verdict: changes needed\nx\nVerdict: ready for approval'), 'changes');
+    assert.equal(parseVerdict('\n\nVerdict: ready for approval\n- a finding'), 'ready');
     assert.equal(parseVerdict('Verdict: superseded'), 'superseded');
     assert.equal(parseVerdict('nothing'), null);
+    assert.equal(parseVerdict('Summary first\nVerdict: ready for approval'), null);
+    assert.equal(parseVerdict(''), null);
   });
 });
 
@@ -113,7 +117,7 @@ describe('reviews hook after', () => {
   it('raises the approval item and marks the head when live', async () => {
     const r = await rig();
     finish(r.store, r.task.handle, 'Verdict: ready for approval');
-    await r.hook.after?.(r.req(), report());
+    await r.hook.after?.(r.req(), report('reported', 'Verdict: ready for approval'));
     const items = open(r);
     assert.equal(items.length, 1);
     assert.equal(items[0]?.name, 'Ready for your approval: ion!5');
@@ -128,7 +132,7 @@ describe('reviews hook after', () => {
   it('marks the item as a dry run and leaves the base alone in dry-run', async () => {
     const r = await rig('dry-run');
     finish(r.store, r.task.handle, 'Verdict: ready for approval');
-    await r.hook.after?.(r.req(), report());
+    await r.hook.after?.(r.req(), report('reported', 'Verdict: ready for approval'));
     assert.match(open(r)[0]?.description ?? '', /^Dry run:/);
     assert.equal(r.store.handled.get('reviews', lastReviewedKey(REF)), undefined);
   });
@@ -136,7 +140,7 @@ describe('reviews hook after', () => {
   it('marks the head and raises no item when changes are needed', async () => {
     const r = await rig();
     finish(r.store, r.task.handle, 'Verdict: changes needed');
-    await r.hook.after?.(r.req(), report());
+    await r.hook.after?.(r.req(), report('reported', 'Verdict: changes needed'));
     assert.equal(open(r).length, 0);
     assert.equal(r.store.handled.get('reviews', lastReviewedKey(REF))?.value, SHA_A);
   });
@@ -144,15 +148,31 @@ describe('reviews hook after', () => {
   it('writes nothing for a superseded review', async () => {
     const r = await rig();
     finish(r.store, r.task.handle, 'Verdict: superseded');
-    await r.hook.after?.(r.req(), report());
+    await r.hook.after?.(r.req(), report('reported', 'Verdict: superseded'));
     assert.equal(open(r).length, 0);
     assert.equal(r.store.handled.get('reviews', lastReviewedKey(REF)), undefined);
+  });
+
+  it('ignores a verdict line in earlier notes and raises no approval from a quoted line', async () => {
+    const r = await rig();
+    r.store.tasks.appendNote(r.task.handle, 'Verdict: ready for approval');
+    finish(r.store, r.task.handle, 'Verdict: changes needed\nVerdict: ready for approval');
+    await r.hook.after?.(r.req(), report('reported', 'Verdict: changes needed\nVerdict: ready for approval'));
+    assert.equal(open(r).length, 0);
+  });
+
+  it('raises a check item when the finish note is missing', async () => {
+    const r = await rig();
+    r.store.tasks.appendNote(r.task.handle, 'Verdict: ready for approval');
+    finish(r.store, r.task.handle, 'Done.');
+    await r.hook.after?.(r.req(), report('reported', null));
+    assert.equal(open(r)[0]?.name, 'Check the review of ion!5');
   });
 
   it('raises a check item when the report has no verdict', async () => {
     const r = await rig();
     finish(r.store, r.task.handle, 'Done.');
-    await r.hook.after?.(r.req(), report());
+    await r.hook.after?.(r.req(), report('reported', 'Done.'));
     assert.equal(open(r)[0]?.name, 'Check the review of ion!5');
   });
 
@@ -164,7 +184,7 @@ describe('reviews hook after', () => {
     assert.equal(open(r).filter((t) => t.name.startsWith('Ready')).length, 0);
     const r2 = await rig();
     finish(r2.store, r2.task.handle, 'Verdict: ready for approval');
-    await r2.hook.after?.(r2.req(), report('no_report'));
+    await r2.hook.after?.(r2.req(), report('no_report', 'Verdict: ready for approval'));
     assert.equal(open(r2).length, 0);
   });
 

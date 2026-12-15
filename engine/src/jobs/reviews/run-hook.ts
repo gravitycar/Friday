@@ -22,7 +22,7 @@ import { resolveReviewerTools, type ReviewerTools } from './tools.js';
 
 export type Verdict = 'ready' | 'changes' | 'superseded';
 
-const VERDICT_RE = /^Verdict: (ready for approval|changes needed|superseded)$/gm;
+const VERDICT_RE = /^Verdict: (ready for approval|changes needed|superseded)$/;
 const VERDICTS: Readonly<Record<string, Verdict>> = {
   'ready for approval': 'ready',
   'changes needed': 'changes',
@@ -36,10 +36,10 @@ function mrTitle(taskName: string): string {
   return comma < 0 ? taskName : taskName.slice(comma + 2);
 }
 
-export function parseVerdict(notes: string): Verdict | null {
-  let found: Verdict | null = null;
-  for (const m of notes.matchAll(VERDICT_RE)) found = VERDICTS[m[1] as string] ?? found;
-  return found;
+export function parseVerdict(finishNotes: string): Verdict | null {
+  const first = finishNotes.split(/\r?\n/).find((l) => l.trim() !== '');
+  const m = first === undefined ? null : VERDICT_RE.exec(first.trim());
+  return m === null ? null : (VERDICTS[m[1] as string] ?? null);
 }
 
 export interface ReviewsHookDeps {
@@ -90,7 +90,7 @@ export function reviewsRunHook(deps: ReviewsHookDeps): JobRunHook {
       const task = store.tasks.find(req.task.handle);
       if (task === undefined || task.status !== 'done-auto') return Promise.resolve();
       const ref = task.ref;
-      const verdict = parseVerdict(task.notes);
+      const verdict = parseVerdict(report.finishNotes ?? '');
       const values = promptValues(task);
       const head = values['head_sha'] ?? '';
       const url = values['mr_url'] ?? '';
