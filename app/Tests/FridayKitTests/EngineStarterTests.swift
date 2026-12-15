@@ -173,6 +173,65 @@ private final class Calls: @unchecked Sendable {
         try await refusal(folder, command: command.path)
     }
 
+    @Test func aSymlinkedLauncherFolderIsRefused() async throws {
+        let folder = try TempFolder()
+        let elsewhere = folder.url.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let command = try folder.write("elsewhere/friday", stubScript, mode: 0o755)
+        let local = folder.url.appendingPathComponent(".local")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: local.appendingPathComponent("bin"), withDestinationURL: elsewhere)
+        _ = command
+        try await refusal(folder, command: local.appendingPathComponent("bin/friday").path)
+    }
+
+    @Test func aSymlinkedLocalFolderIsRefused() async throws {
+        let folder = try TempFolder()
+        let elsewhere = folder.url.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        _ = try folder.write("elsewhere/bin/friday", stubScript, mode: 0o755)
+        try FileManager.default.createSymbolicLink(
+            at: folder.url.appendingPathComponent(".local"), withDestinationURL: elsewhere)
+        try await refusal(folder, command: folder.url.appendingPathComponent(commandName).path)
+    }
+
+    @Test func aMissingLauncherFolderGivesTheReinstallMessage() async throws {
+        let folder = try TempFolder()
+        try FileManager.default.createDirectory(
+            at: folder.url.appendingPathComponent(".local"), withIntermediateDirectories: true)
+        try await refusal(folder, command: folder.url.appendingPathComponent(commandName).path)
+    }
+
+    @Test func aWritableLauncherFolderIsRefused() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
+        let bin = command.deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: bin)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin) }
+        try await refusal(folder, command: command.path)
+    }
+
+    @Test func aWritableLocalFolderIsRefused() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
+        let local = folder.url.appendingPathComponent(".local").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o775], ofItemAtPath: local)
+        try await refusal(folder, command: command.path)
+    }
+
+    @Test func aWritableHomeFolderIsRefused() async throws {
+        let folder = try TempFolder()
+        let command = try folder.write(commandName, stubScript, mode: 0o755)
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: folder.url.path)
+        try await refusal(folder, command: command.path)
+    }
+
+    @Test func theAccountHomeComesFromTheUserDatabase() throws {
+        let home = try #require(EngineStarter.accountHome())
+        #expect(home.path.hasPrefix("/"))
+    }
+
     @Test(arguments: ["#!/bin/sh\nexit 0\n", "#!/bin/sh\n# something else\nexit 0\n", "#!/bin/sh\n"])
     func aCommandWithoutTheLauncherMarkerOnLineTwoIsRefused(body: String) async throws {
         let folder = try TempFolder()

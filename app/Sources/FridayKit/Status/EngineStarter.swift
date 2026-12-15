@@ -48,15 +48,21 @@ public struct EngineStarter: EngineStarting {
 
     public static func live() -> EngineStarter {
         let environment = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let appHome = FileManager.default.homeDirectoryForCurrentUser
+        let home = accountHome() ?? appHome
         do {
             return EngineStarter(
-                recordPath: try EnginePaths.installRecordPath(environment: environment, home: home),
+                recordPath: try EnginePaths.installRecordPath(environment: environment, home: appHome),
                 environment: environment, home: home)
         } catch {
             return EngineStarter(
                 failure: EngineStartError("\(error)"), environment: environment, home: home)
         }
+    }
+
+    static func accountHome() -> URL? {
+        guard let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir else { return nil }
+        return URL(fileURLWithPath: String(cString: directory))
     }
 
     public func readRecord() throws -> InstallRecord {
@@ -88,6 +94,14 @@ public struct EngineStarter: EngineStarting {
             "The engine command \(command) named in \(recordPath) is missing or is not the one friday install writes. Run friday install again."
         )
         guard command == expected else { throw refusal }
+        for folder in [home.path, home.path + "/.local", home.path + "/.local/bin"] {
+            var folderInfo = stat()
+            guard lstat(folder, &folderInfo) == 0,
+                (folderInfo.st_mode & S_IFMT) == S_IFDIR,
+                folderInfo.st_uid == getuid(),
+                (folderInfo.st_mode & 0o022) == 0
+            else { throw refusal }
+        }
         var info = stat()
         guard lstat(command, &info) == 0,
             (info.st_mode & S_IFMT) == S_IFREG,
