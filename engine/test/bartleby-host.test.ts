@@ -187,6 +187,51 @@ describe('BartlebyHost leftover run file sweep', () => {
   });
 });
 
+describe('BartlebyHost while a run holds the lock', () => {
+  it('answers ready at once without asking Bartleby', async () => {
+    const s = setup();
+    assert.equal(await s.host.ready([]), null);
+    const t = s.task('a-1');
+    const running = s.host.run({
+      task: t,
+      job: {} as HostRunRequest['job'],
+      isRetry: false,
+      signal: new AbortController().signal,
+    });
+    await s.clock.advance(READY_TTL_MS + 1);
+    s.remote.resumeSessions = () => new Promise<string[]>(() => undefined);
+    const second = s.task('b-1');
+    const pingsBefore = s.pings();
+    const answer = await Promise.race([
+      s.host.ready([second]),
+      new Promise<string>((r) => setTimeout(() => r('stalled'), 500)),
+    ]);
+    assert.equal(answer, null);
+    assert.equal(s.pings(), pingsBefore);
+    s.started[0]?.finish();
+    await running;
+  });
+
+  it('reports an open Resume session again once the run has ended', async () => {
+    const s = setup();
+    const t = s.task('a-1');
+    const running = s.host.run({
+      task: t,
+      job: {} as HostRunRequest['job'],
+      isRetry: false,
+      signal: new AbortController().signal,
+    });
+    await new Promise((r) => setImmediate(r));
+    s.started[0]?.finish();
+    await running;
+    s.remote.opts.sessions = ['tk_a'];
+    await s.clock.advance(READY_TTL_MS + 1);
+    const second = s.task('b-1');
+    assert.equal(await s.host.ready([second]), RESUME_REASON);
+    assert.equal(s.notes(second).length, 1);
+  });
+});
+
 describe('BartlebyHost open Resume session', () => {
   it('waits while a Resume session is open', async () => {
     const s = setup({ sessions: ['tk_a'] });

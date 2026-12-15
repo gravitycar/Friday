@@ -95,12 +95,17 @@ export class BartlebyHost implements HostLauncher {
     return { at, reason: null, resume: false, reachable: true };
   }
 
+  busy(): boolean {
+    return this.holder !== null;
+  }
+
   async reachable(): Promise<boolean> {
     return (await this.probe()).reachable;
   }
 
   async ready(waiting: readonly TaskRecord[]): Promise<string | null> {
     const { store, clock, log } = this.d;
+    if (this.holder !== null) return null;
     const probe = await this.probe();
     const now = clock.now();
     if (probe.reason === null) {

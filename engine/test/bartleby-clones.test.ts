@@ -18,7 +18,7 @@ const NOW = '2026-12-14T16:00:00.000Z';
 
 const folder = (handle: string): string => `/srv/quickwin/work/${handle}`;
 
-function setup(o: { active?: string[]; sessions?: string[]; reachable?: boolean } = {}) {
+function setup(o: { active?: string[]; sessions?: string[]; reachable?: boolean; busy?: boolean } = {}) {
   const now = new Date(NOW).getTime();
   const { store, clock } = testStore({ start: new Date(now - 8 * DAY).toISOString() });
   const logs: string[] = [];
@@ -34,6 +34,7 @@ function setup(o: { active?: string[]; sessions?: string[]; reachable?: boolean 
   for (const h of handles) store.handled.mark('ad-hoc', `bartleby-clone:${h}`, folder(h));
   const remote = new FakeBartlebyRemote({ clones: [...handles, 'tk_orphan'], sessions: o.sessions });
   const host = {
+    busy: () => o.busy ?? false,
     reachable: () => Promise.resolve(o.reachable ?? true),
     activeHandles: () => o.active ?? [],
   } as unknown as BartlebyHost;
@@ -68,6 +69,7 @@ describe('BartlebyCloneKeeper retention', () => {
     const keeper = new BartlebyCloneKeeper({
       remote: t.remote,
       host: {
+        busy: () => false,
         reachable: () => Promise.resolve(true),
         activeHandles: () => [t.old.handle],
       } as unknown as BartlebyHost,
@@ -92,6 +94,13 @@ describe('BartlebyCloneKeeper retention', () => {
     const t = setup({ reachable: false });
     await t.keeper.sweep();
     assert.ok(!t.remote.calls.includes('listClones'));
+    assert.deepEqual(t.remote.removedClones, []);
+  });
+
+  it('skips its pass while a Bartleby run holds the host', async () => {
+    const t = setup({ busy: true });
+    await t.keeper.sweep();
+    assert.deepEqual(t.remote.calls, []);
     assert.deepEqual(t.remote.removedClones, []);
   });
 

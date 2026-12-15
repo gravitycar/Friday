@@ -29,7 +29,7 @@ export class BartlebyCloneKeeper {
   async sweep(): Promise<void> {
     const { remote, host, store, clock, log } = this.d;
     try {
-      if (!(await host.reachable())) return;
+      if (host.busy() || !(await host.reachable())) return;
       const listed = await remote.listClones();
       const sessions = new Set(await remote.resumeSessions());
       const active = new Set(host.activeHandles());
