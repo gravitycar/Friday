@@ -6,7 +6,7 @@ import { runFilesRoot, snapshotsRoot } from '../src/paths.js';
 import { HostNotAllowedError } from '../src/runs/errors.js';
 import { NO_REPORT_NOTE } from '../src/runs/outcome.js';
 import { sweepRunFiles } from '../src/runs/launcher.js';
-import { fakeClaude, fixtureLines } from './support/fake-claude.js';
+import { fakeClaude, fixtureLines, waitForFile } from './support/fake-claude.js';
 import { AD_HOC_MD, makeJobCheckout, makeRunRig } from './support/run-rig.js';
 import { loadJob } from '../src/jobs/job-file.js';
 import { restoreRoot } from './support/temp-root.js';
@@ -15,7 +15,7 @@ afterEach(() => {
   restoreRoot();
 });
 
-describe('MacRunLauncher', () => {
+describe('MacRunLauncher', { timeout: 60_000 }, () => {
   it('escalates a run that ends without a report and records the run', async () => {
     const rig = await makeRunRig();
     const report = await rig.launcher({ lines: fixtureLines('success') }).run({ task: rig.task, job: rig.job });
@@ -39,8 +39,7 @@ describe('MacRunLauncher', () => {
     const hold = path.join(path.dirname(rig.dump), 'go');
     const launcher = rig.launcher({ lines: fixtureLines('success'), holdUntil: hold }, { keepRunFiles: true });
     const pending = launcher.run({ task: rig.task, job: rig.job });
-    for (let i = 0; i < 200 && !fs.existsSync(path.join(rig.dump, 'argv')); i++)
-      await new Promise((r) => setTimeout(r, 25));
+    await waitForFile(path.join(rig.dump, 'argv'));
     const argv = fs.readFileSync(path.join(rig.dump, 'argv'), 'utf8').split('\n');
     const mcp = JSON.parse(fs.readFileSync(argv[argv.indexOf('--mcp-config') + 1] as string, 'utf8')) as {
       mcpServers: { friday: { env: { FRIDAY_RUN_BINDING: string } } };
@@ -85,8 +84,7 @@ describe('MacRunLauncher', () => {
     const pending = rig
       .launcher({ lines: fixtureLines('success'), holdUntil: hold })
       .run({ task: rig.task, job: rig.job, signal: ac.signal });
-    for (let i = 0; i < 200 && !fs.existsSync(path.join(rig.dump, 'argv')); i++)
-      await new Promise((r) => setTimeout(r, 25));
+    await waitForFile(path.join(rig.dump, 'argv'));
     ac.abort('shutdown');
     assert.equal(await pending, null);
     assert.equal(rig.store.runs.open().length, 1);
@@ -145,8 +143,7 @@ describe('MacRunLauncher', () => {
     const pendingA = rig
       .launcher({ lines: fixtureLines('success'), holdUntil: hold }, { keepRunFiles: true })
       .run({ task: rig.task, job: rig.job });
-    for (let i = 0; i < 200 && !fs.existsSync(path.join(rig.dump, 'argv')); i++)
-      await new Promise((r) => setTimeout(r, 25));
+    await waitForFile(path.join(rig.dump, 'argv'));
     const dumpB = path.join(path.dirname(rig.dump), 'dump-b');
     const binB = fakeClaude(path.join(path.dirname(rig.dump), 'bin-b'), {
       lines: fixtureLines('success'),

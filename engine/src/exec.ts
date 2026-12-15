@@ -166,6 +166,9 @@ export function startProcess(cmd: string, args: readonly string[], opts: ExecOpt
     });
     child.on('close', (code, signal) => {
       exited = true;
+      // The leader is gone, but a child that ignored SIGTERM may still hold the group (and the pipes). Finish it
+      // now: the grace timer is cleared below, so nothing else would ever send the SIGKILL.
+      if (stopping) killGroup('SIGKILL');
       state.signal = signal;
       state.code = code ?? 128 + (signal ? (os.constants.signals[signal] ?? 0) : 0);
       void streamsDone.then(finish);

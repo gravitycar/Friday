@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { RunBindings } from '../src/runs/bindings.js';
 import { loadJob } from '../src/jobs/job-file.js';
-import { fixtureLines } from './support/fake-claude.js';
+import { fixtureLines, waitForFile } from './support/fake-claude.js';
 import { refusal } from './support/api.js';
 import { testMcp } from './support/mcp.js';
 import { makeRunRig } from './support/run-rig.js';
@@ -84,7 +84,7 @@ describe('run binding lifetime', () => {
   });
 });
 
-describe('launcher with the engine API', () => {
+describe('launcher with the engine API', { timeout: 60_000 }, () => {
   async function runWith(
     report: boolean,
   ): Promise<{ outcome: string | undefined; finishNotes: string | null | undefined; status: string }> {
@@ -107,9 +107,7 @@ describe('launcher with the engine API', () => {
       );
       const pending = launcher.run({ task, job: loaded.job });
       pending.catch((e: unknown) => console.error('LAUNCH', e));
-      for (let i = 0; i < 400 && !fs.existsSync(path.join(run.dump, 'argv')); i++) {
-        await new Promise((r) => setTimeout(r, 25));
-      }
+      await waitForFile(path.join(run.dump, 'argv'));
       const argv = fs.readFileSync(path.join(run.dump, 'argv'), 'utf8').split('\n');
       const config = JSON.parse(fs.readFileSync(argv[argv.indexOf('--mcp-config') + 1] as string, 'utf8')) as {
         mcpServers: { friday: { env: { FRIDAY_RUN_BINDING: string } } };
