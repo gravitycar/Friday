@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 
+@testable import FridayKit
+
 @Suite struct SourceGuardTests {
     private func sourceFiles() throws -> [URL] {
         _ = try RepoPaths.requireRepoRoot()
@@ -63,7 +65,8 @@ import Testing
         }
         #expect(
             Set(openers) == [
-                "OpenTarget.swift:NSWorkspace.shared.open", "OpenTarget.swift:activateFileViewerSelecting",
+                "OpenTarget.swift:NSWorkspace.shared.open", "JobFolderOpener.swift:NSWorkspace.shared.open",
+                "OpenTarget.swift:activateFileViewerSelecting",
                 "TerminalLauncher.swift:/usr/bin/osascript",
             ])
     }
@@ -102,5 +105,41 @@ import Testing
                 #expect(!text.contains(word), "\(file.lastPathComponent) uses the Keychain via \(word)")
             }
         }
+    }
+
+    private func settingsSources() throws -> [URL] {
+        _ = try RepoPaths.requireRepoRoot()
+        let kit = RepoPaths.sourcesURL.appendingPathComponent("FridayKit/Settings")
+        let names = try FileManager.default.contentsOfDirectory(atPath: kit.path).filter { $0.hasSuffix(".swift") }
+        let views = [
+            "SettingsRoot", "JobsSettingsTab", "JobSettingsForm", "TextFieldRow", "EngineSettingsTab",
+            "SettingsStateView",
+        ]
+        return names.map { kit.appendingPathComponent($0) }
+            + views.map { RepoPaths.sourcesURL.appendingPathComponent("Friday/\($0).swift") }
+    }
+
+    @Test func settingsSourcesPersistNothingAndHoldNoCredential() throws {
+        let files = try settingsSources()
+        #expect(files.count >= 14)
+        let banned = [
+            "UserDefaults", "AppStorage", "SceneStorage", "SecItem", "SecKeychain", "Keychain", "token", "Token",
+            "glpat", "gitlab", "GitLab", "FileHandle", "write(to", "NSKeyedArchiver",
+        ]
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for word in banned {
+                #expect(!text.contains(word), "\(file.lastPathComponent) mentions \(word)")
+            }
+        }
+    }
+
+    @Test func settingsOffersNoBartlebyLimitAndOnlyTheSixJobFields() throws {
+        let draft = try String(
+            contentsOf: RepoPaths.sourcesURL.appendingPathComponent("FridayKit/Settings/FieldDraft.swift"),
+            encoding: .utf8)
+        #expect(!draft.lowercased().contains("bartleby"))
+        #expect(JobField.allCases.count == 6)
+        #expect(EngineSettingField.allCases.count == 2)
     }
 }

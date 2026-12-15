@@ -344,22 +344,29 @@ private final class Calls: @unchecked Sendable {
         #expect(message.hasPrefix("Friday could not run \(notProgram.path)"))
     }
 
-    @Test func aChildThatOutlivesTheLimitIsTerminatedWithTheTimeoutMessage() async throws {
+    @Test(.timeLimit(.minutes(1))) func aChildThatOutlivesTheLimitIsTerminatedWithTheTimeoutMessage() async throws {
         let folder = try TempFolder()
         let pidFile = folder.url.appendingPathComponent("pid").path
-        let script = "#!/bin/sh\necho $$ > \"\(pidFile)\"\nexec /bin/sleep 30\n"
+        let script =
+            "#!/bin/sh\necho $$ > \"\(pidFile).tmp\"\nmv \"\(pidFile).tmp\" \"\(pidFile)\"\nexec /bin/sleep 30\n"
         let command = try folder.write("friday", script, mode: 0o755)
         let started = ContinuousClock.now
         var message: String?
         do {
-            _ = try await EngineStarter.runProcess(command, ["start"], [:], .seconds(1))
+            _ = try await EngineStarter.runProcess(command, ["start"], [:], .seconds(5))
         } catch let error as EngineStartError {
             message = error.message
         }
-        #expect(ContinuousClock.now - started < .seconds(10))
-        #expect(message == "The engine did not start within 1 s. See ~/Library/Logs/Friday/engine.stderr.log.")
-        let pid = try #require(
-            Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(ContinuousClock.now - started < .seconds(20))
+        #expect(message == "The engine did not start within 5 s. See ~/Library/Logs/Friday/engine.stderr.log.")
+        var recorded: Int32?
+        for _ in 0..<250 where recorded == nil {
+            if let text = try? String(contentsOfFile: pidFile, encoding: .utf8) {
+                recorded = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            if recorded == nil { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        let pid = try #require(recorded)
         var gone = false
         for _ in 0..<100 {
             if kill(pid, 0) != 0 {
