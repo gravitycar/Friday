@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
+import { realOrphanDeps } from '../src/runs/orphan-ps.js';
 import { createLogger } from '../src/log.js';
 import type { OrphanDeps } from '../src/queue/orphans.js';
 import { recoverInterruptedRuns, RETRY_FAILED_NOTE, RETRY_NOTE } from '../src/queue/recovery.js';
@@ -182,5 +186,80 @@ describe('recoverInterruptedRuns', () => {
     });
     const result = await recoverInterruptedRuns(rig.store, log, none);
     assert.equal(result.bartlebyInterrupted, 1);
+  });
+
+  it('ends several stubborn runs within one shared grace period', async () => {
+    const rig = await queueRig();
+    const keys = ['tk_a-1-aaaa', 'tk_b-1-bbbb', 'tk_c-1-cccc'];
+    for (const [i, key] of keys.entries()) {
+      const task = rig.reviews(i + 1);
+      const run = rig.store.runs.start({
+        task: task.handle,
+        host: 'mac',
+        folder: '/x',
+        job_commit: 'abcdef0123',
+        job_folder_dirty: false,
+        run_key: key,
+      });
+      rig.store.runs.setProcess(run.id, 900 + i);
+    }
+    const alive = new Set([900, 901, 902]);
+    let now = 0;
+    const waiting: { wake: number; resolve: () => void }[] = [];
+    let finished = false;
+    const driver = (async () => {
+      while (!finished) {
+        await new Promise((r) => setImmediate(r));
+        if (waiting.length === 0) continue;
+        waiting.sort((a, b) => a.wake - b.wake);
+        const next = waiting[0] as { wake: number };
+        now = next.wake;
+        for (const w of waiting.splice(0, waiting.filter((x) => x.wake === next.wake).length)) w.resolve();
+      }
+    })();
+    const orphans: OrphanDeps = {
+      list: () =>
+        Promise.resolve([...alive].map((pid) => ({ pid, pgid: pid, command: `claude FRIDAY_RUN=${keys[pid - 900]}` }))),
+      kill: (target, signal) => {
+        if (signal === 'SIGKILL') alive.delete(Math.abs(target));
+      },
+      sleep: (ms) =>
+        new Promise((resolve) => {
+          waiting.push({ wake: now + ms, resolve });
+        }),
+    };
+    const result = await recoverInterruptedRuns(rig.store, log, orphans);
+    finished = true;
+    await driver;
+    assert.equal(result.ended, 3);
+    assert.equal(result.requeued.length, 3);
+    assert.ok(now <= 6000, `recovery waited ${now} ms in total`);
+  });
+
+  it('does not let a hung process lister hold recovery, and requeues the task without signalling', async () => {
+    const rig = await queueRig();
+    const task = rig.reviews(1);
+    rig.store.runs.start({
+      task: task.handle,
+      host: 'mac',
+      folder: '/x',
+      job_commit: 'abcdef0123',
+      job_folder_dirty: false,
+      run_key: 'tk_k-1-abcd',
+    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-hung-ps-'));
+    const psBin = path.join(dir, 'ps');
+    fs.writeFileSync(psBin, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+    const lines: Record<string, unknown>[] = [];
+    const logged = createLogger({ name: 'test', sink: (l) => lines.push(JSON.parse(l) as Record<string, unknown>) });
+    const started = Date.now();
+    try {
+      const result = await recoverInterruptedRuns(rig.store, logged, realOrphanDeps({ psBin, timeoutMs: 300 }));
+      assert.deepEqual(result.requeued, [task.handle]);
+      assert.ok(Date.now() - started < 10_000);
+      assert.ok(lines.some((l) => l['level'] === 'warn' && String(l['msg']).startsWith('could not look for leftover')));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/log.js';
+import { mergeArgs } from '../src/runs/orphan-ps.js';
 import { carriesTag, endLeftoverAgents, parsePs, type OrphanDeps, type OrphanRun } from '../src/queue/orphans.js';
 
 const KEY = 'tk_abc-20261215120000-abcd';
@@ -54,6 +55,32 @@ describe('carriesTag', () => {
     assert.equal(carriesTag(`cmd FRIDAY_RUN=${KEY}`, KEY.slice(0, -1)), false);
     assert.equal(carriesTag(`cmd X_FRIDAY_RUN=${KEY}`, KEY), false);
     assert.equal(carriesTag(`cmd FRIDAY_RUN=${KEY}x FRIDAY_RUN=${KEY}`, KEY), true);
+  });
+});
+
+describe('carriesTag with the command line split off', () => {
+  it('ignores the token when it sits in the arguments and accepts it in the environment', () => {
+    const args = `/bin/zsh -c FRIDAY_RUN=${KEY} node x.js`;
+    assert.equal(carriesTag(`${args} HOME=/x`, KEY, args.length), false);
+    assert.equal(carriesTag(`${args} HOME=/x FRIDAY_RUN=${KEY} PATH=/bin`, KEY, args.length), true);
+  });
+});
+
+describe('mergeArgs', () => {
+  it('takes the plain command line as the arguments and treats an unknown or changed one as all arguments', () => {
+    const withEnv = [
+      { pid: 1, pgid: 1, command: 'sh -c x ENV=1' },
+      { pid: 2, pgid: 2, command: 'gone A=1' },
+      { pid: 3, pgid: 3, command: 'changed A=1' },
+    ];
+    const plain = [
+      { pid: 1, pgid: 1, command: 'sh -c x' },
+      { pid: 3, pgid: 3, command: 'other' },
+    ];
+    assert.deepEqual(
+      mergeArgs(withEnv, plain).map((p) => p.args),
+      ['sh -c x', 'gone A=1', 'changed A=1'],
+    );
   });
 });
 

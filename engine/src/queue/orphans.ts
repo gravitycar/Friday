@@ -4,6 +4,7 @@ export interface ProcInfo {
   pid: number;
   pgid: number;
   command: string;
+  args?: string;
 }
 
 export interface OrphanDeps {
@@ -40,9 +41,9 @@ export function parsePs(text: string): ProcInfo[] {
   return out;
 }
 
-export function carriesTag(command: string, runKey: string): boolean {
+export function carriesTag(command: string, runKey: string, argsLength = 0): boolean {
   const token = `FRIDAY_RUN=${runKey}`;
-  let from = 0;
+  let from = argsLength;
   for (;;) {
     const at = command.indexOf(token, from);
     if (at < 0) return false;
@@ -53,10 +54,12 @@ export function carriesTag(command: string, runKey: string): boolean {
   }
 }
 
+const matches = (p: ProcInfo, runKey: string): boolean => carriesTag(p.command, runKey, p.args?.length ?? 0);
+
 export async function endLeftoverAgents(run: OrphanRun, deps: OrphanDeps, log: Logger): Promise<OrphanResult> {
   const first = await deps.list();
   const leader = run.pid === null ? undefined : first.find((p) => p.pid === run.pid);
-  const leaderMatches = leader !== undefined && carriesTag(leader.command, run.runKey);
+  const leaderMatches = leader !== undefined && matches(leader, run.runKey);
   if (leader !== undefined && !leaderMatches) {
     log.warn('the recorded agent pid now belongs to another process; not signalled', {
       task: run.task,
@@ -70,7 +73,7 @@ export async function endLeftoverAgents(run: OrphanRun, deps: OrphanDeps, log: L
     const pids = new Set<number>();
     for (const p of list) {
       if (p.pid === process.pid) continue;
-      if (carriesTag(p.command, run.runKey)) pids.add(p.pid);
+      if (matches(p, run.runKey)) pids.add(p.pid);
       else if (groupId !== null && p.pgid === groupId) pids.add(p.pid);
     }
     return [...pids].sort((a, b) => a - b);
@@ -78,7 +81,7 @@ export async function endLeftoverAgents(run: OrphanRun, deps: OrphanDeps, log: L
   const signalAll = (list: readonly ProcInfo[], sig: NodeJS.Signals): void => {
     if (groupId !== null && list.some((p) => p.pgid === groupId)) deps.kill(-groupId, sig);
     for (const p of list) {
-      if (p.pid !== process.pid && carriesTag(p.command, run.runKey)) deps.kill(p.pid, sig);
+      if (p.pid !== process.pid && matches(p, run.runKey)) deps.kill(p.pid, sig);
     }
   };
 

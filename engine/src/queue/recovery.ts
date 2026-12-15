@@ -16,28 +16,31 @@ export interface RecoveryResult {
 export async function recoverInterruptedRuns(store: Store, log: Logger, orphans: OrphanDeps): Promise<RecoveryResult> {
   const requeued: string[] = [];
   const escalated: string[] = [];
-  let ended = 0;
   const open = store.runs.open();
-  for (const run of open) {
-    if (run.run_key === null) {
-      log.info('no process record for an interrupted run', { task: run.task_handle, run: run.id });
-      continue;
-    }
-    try {
-      const result = await endLeftoverAgents(
-        { task: run.task_handle, run: run.id, runKey: run.run_key, pid: run.pid },
-        orphans,
-        log,
-      );
-      ended += result.ended.length;
-    } catch (err) {
-      log.error('could not look for leftover agents of an interrupted run', {
-        task: run.task_handle,
-        run: run.id,
-        error: String(err),
-      });
-    }
-  }
+  const counts = await Promise.all(
+    open.map(async (run) => {
+      if (run.run_key === null) {
+        log.info('no process record for an interrupted run', { task: run.task_handle, run: run.id });
+        return 0;
+      }
+      try {
+        const result = await endLeftoverAgents(
+          { task: run.task_handle, run: run.id, runKey: run.run_key, pid: run.pid },
+          orphans,
+          log,
+        );
+        return result.ended.length;
+      } catch (err) {
+        log.warn('could not look for leftover agents of an interrupted run; none were signalled', {
+          task: run.task_handle,
+          run: run.id,
+          error: String(err),
+        });
+        return 0;
+      }
+    }),
+  );
+  const ended = counts.reduce((a, c) => a + c, 0);
   const interrupted = store.runs.markInterrupted();
   for (const run of interrupted) {
     try {

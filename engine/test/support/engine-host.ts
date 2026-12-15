@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { MemoryTokenStore } from '../../src/credentials/tokens.js';
 import { startEngine } from '../../src/engine.js';
@@ -15,6 +16,25 @@ import { FakeBartlebyRemote } from './fake-bartleby.js';
  * store is in memory instead of the Keychain, the GitLab HTTP API is a local fake server, and the git
  * remote of each project is a local repository instead of gitlab.com. Bartleby is a fake remote.
  */
+const realOrSelf = (p: string): string => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+const hostRoot = process.env['FRIDAY_ROOT'];
+if (
+  hostRoot === undefined ||
+  hostRoot === '' ||
+  !['/tmp', '/var/folders', os.tmpdir()].some((base) =>
+    realOrSelf(hostRoot).startsWith(`${realOrSelf(base)}${path.sep}`),
+  )
+) {
+  throw new Error(
+    'The engine test host needs FRIDAY_ROOT set to a folder inside a system temp directory (/tmp, /var/folders or the temp dir).',
+  );
+}
 const seed = process.env['IT_SEED'] === '1';
 const apiUrl = process.env['IT_GITLAB_URL'] ?? (seed ? 'http://127.0.0.1:9' : undefined);
 const gitRoot =
