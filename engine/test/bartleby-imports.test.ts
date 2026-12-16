@@ -25,12 +25,12 @@ describe('Bartleby module boundaries', () => {
     assert.equal(RESUME_MARKER, 'FRIDAY_RESUME');
   });
 
-  it('keeps the compiled runner to node built-ins, layout.js and protocol.js', () => {
+  it('keeps the compiled runner to node built-ins, layout.js, protocol.js and proc-table.js', () => {
     const found = specifiers(path.join(builtDir, 'runner.js'));
     assert.ok(found.length >= 8);
     for (const spec of found) {
       assert.ok(
-        spec.startsWith('node:') || spec === './layout.js' || spec === './protocol.js',
+        spec.startsWith('node:') || spec === './layout.js' || spec === './protocol.js' || spec === './proc-table.js',
         `runner.js imports ${spec}`,
       );
     }
@@ -39,6 +39,10 @@ describe('Bartleby module boundaries', () => {
   it('keeps layout and protocol free of non built-in imports', () => {
     assert.deepEqual(specifiers(path.join(builtDir, 'protocol.js')), []);
     assert.deepEqual(specifiers(path.join(builtDir, 'layout.js')), []);
+  });
+
+  it('keeps the process table reader to node built-ins', () => {
+    for (const spec of specifiers(path.join(builtDir, 'proc-table.js'))) assert.ok(spec.startsWith('node:'), spec);
   });
 
   it('starts no subprocess from the launcher, host, clone keeper or handback seam', () => {

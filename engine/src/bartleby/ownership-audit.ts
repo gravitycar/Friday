@@ -12,6 +12,7 @@ import {
   WORKER_POC_LEFTOVERS,
   WORKER_READ_TOKEN_FILE,
 } from './layout.js';
+import { readProcTable } from './proc-table.js';
 
 export interface Principal {
   name: string;
@@ -31,6 +32,10 @@ export interface AuditFs {
   realpath(p: string): string | null;
   readlink(p: string): string | null;
 }
+export interface WorkerProcesses {
+  host: number[];
+  container: { pid: number; command: string }[];
+}
 export interface AuditProbe {
   principal(user: string): Principal;
   groupName(gid: number): string;
@@ -42,7 +47,7 @@ export interface AuditProbe {
   cronDenied(user: string): boolean;
   hasCrontab(user: string): boolean;
   secretFile(p: string): { owner: string; mode: number } | null;
-  processes(user: string): number[];
+  processes(user: string): WorkerProcesses;
   gitConfigFiles(): string[];
   ownerPath(): string[];
 }
@@ -60,6 +65,7 @@ export type AuditRule =
   | 'worker-cron'
   | 'secret-file'
   | 'worker-processes'
+  | 'container-process'
   | 'not-scanned'
   | 'poc-leftover';
 export interface Finding {
@@ -535,7 +541,14 @@ class Audit {
 
   private checkIdle(): void {
     if (!this.opts.expectIdle) return;
-    const pids = this.probe.processes(this.worker.name);
+    const { host: pids, container } = this.probe.processes(this.worker.name);
+    for (const c of container) {
+      this.out.add({
+        severity: 'warn',
+        rule: 'container-process',
+        detail: `pid ${c.pid} (${c.command}) runs as ${this.worker.name}'s uid in another PID namespace (a container); not counted`,
+      });
+    }
     if (pids.length > 0) {
       this.out.add({
         severity: 'fail',
@@ -682,13 +695,16 @@ export function realProbe(): AuditProbe {
       throw new Error(`sudo stat ${p} failed: ${r.stderr.trim()}`);
     },
     processes(user) {
-      const r = spawn('pgrep', ['-u', user]);
-      if (r.status === 1) return [];
-      if (r.status !== 0) throw new Error(`pgrep -u ${user} failed: ${r.stderr.trim()}`);
-      return r.stdout
-        .split('\n')
-        .filter((l) => l.trim() !== '')
-        .map((l) => intOf(l, 'pid'));
+      const uid = spawn('id', ['-u', user]);
+      if (uid.status !== 0) throw new Error(`id -u ${user} failed: ${uid.stderr.trim()}`);
+      const want = intOf(uid.stdout, 'uid');
+      const out: WorkerProcesses = { host: [], container: [] };
+      for (const p of readProcTable()) {
+        if (p.uid !== want) continue;
+        if (p.container === true) out.container.push({ pid: p.pid, command: p.command ?? '' });
+        else out.host.push(p.pid);
+      }
+      return out;
     },
     gitConfigFiles() {
       const r = spawn('git', ['config', '--list', '--show-origin'], '/');

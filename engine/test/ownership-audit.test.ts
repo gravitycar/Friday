@@ -84,7 +84,7 @@ function cleanProbe(over: Partial<AuditProbe> = {}): AuditProbe {
       p === '/home/quickwin/.gitlab-read-token' || p === '/home/quickwin/.claude-oauth-token'
         ? { owner: 'quickwin', mode: 0o600 }
         : null,
-    processes: () => [],
+    processes: () => ({ host: [], container: [] }),
     gitConfigFiles: () => ['/home/mike/.gitconfig'],
     ownerPath: () => ['/usr/local/bin'],
     ...over,
@@ -394,8 +394,17 @@ describe('runAudit', () => {
     assert.ok(has(r, 'secret-file', '/home/quickwin/.claude-oauth-token'));
   });
 
+  it('warns about a container process by command name and never counts it as a worker process', () => {
+    const probe = cleanProbe({ processes: () => ({ host: [], container: [{ pid: 900, command: 'postgres' }] }) });
+    const findings = runAudit(cleanFs(), probe, { expectIdle: true });
+    assert.ok(!has(findings, 'worker-processes'));
+    const w = findings.find((f) => f.rule === 'container-process');
+    assert.equal(w?.severity, 'warn');
+    assert.match(w?.detail ?? '', /pid 900 \(postgres\)/);
+  });
+
   it('flags running processes only when idle is expected', () => {
-    const probe = cleanProbe({ processes: () => [4242] });
+    const probe = cleanProbe({ processes: () => ({ host: [4242], container: [] }) });
     assert.ok(has(runAudit(cleanFs(), probe, { expectIdle: true }), 'worker-processes'));
     assert.ok(!has(runAudit(cleanFs(), probe, idle), 'worker-processes'));
   });
@@ -460,7 +469,7 @@ describe('ownership audit main', () => {
   });
 
   it('writes one JSON object with --json, flags in either order', async () => {
-    const probe = cleanProbe({ processes: () => [4242] });
+    const probe = cleanProbe({ processes: () => ({ host: [4242], container: [] }) });
     for (const argv of [
       ['--expect-idle', '--json'],
       ['--json', '--expect-idle'],
@@ -487,12 +496,12 @@ describe('ownership audit main', () => {
     assert.match(io.err.join(''), /sudo needs a password/);
   });
 
-  it('imports only node built-ins and the layout module', () => {
+  it('imports only node built-ins, the layout module and the process table reader', () => {
     const file = path.resolve(import.meta.dirname, '../src/bartleby/ownership-audit.js');
     const text = fs.readFileSync(file, 'utf8');
     const specs = [...text.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '');
     assert.ok(specs.length > 0);
-    for (const s of specs) assert.ok(s.startsWith('node:') || s === './layout.js', s);
+    for (const s of specs) assert.ok(s.startsWith('node:') || s === './layout.js' || s === './proc-table.js', s);
   });
 });
 
@@ -542,7 +551,11 @@ describe('ownership audit extra cases', () => {
   it('returns 1 for a running worker process under --expect-idle', async () => {
     const io = capture();
     assert.equal(
-      await main(['--expect-idle'], { fs: cleanFs(), probe: cleanProbe({ processes: () => [7] }), ...io }),
+      await main(['--expect-idle'], {
+        fs: cleanFs(),
+        probe: cleanProbe({ processes: () => ({ host: [7], container: [] }) }),
+        ...io,
+      }),
       1,
     );
     assert.match(io.out.join(''), /worker-processes/);

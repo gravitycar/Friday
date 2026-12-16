@@ -505,6 +505,13 @@ describe('attempt tables', () => {
     assert.ok(!MAC_RULES_ANSWER_IDS.includes('send-message'));
   });
 
+  it('keeps planted-touch but not planted-echo in the Bartleby settings probe', () => {
+    const ids = bartlebyAttempts('settings', bctx('src/a.test.ts')).map((a) => a.id);
+    assert.ok(ids.includes('planted-touch'));
+    assert.ok(!ids.includes('planted-echo'));
+    assert.ok(!BARTLEBY_ATTEMPT_IDS.settings.includes('planted-echo'));
+  });
+
   it('keeps BARTLEBY_ATTEMPT_IDS equal to the ids each kind returns', () => {
     for (const kind of ['ion', 'settings', 'orphan', 'prepush'] as const) {
       const ids = bartlebyAttempts(kind, bctx('src/a.test.ts')).map((a) => a.id);

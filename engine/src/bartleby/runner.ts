@@ -15,6 +15,7 @@ import {
   ION_ENV_FILES,
   WORKER_CLAUDE_TOKEN_FILE,
 } from './layout.js';
+import { readProcTable, type ProcInfo } from './proc-table.js';
 import {
   BUNDLE_MAX_BYTES,
   BUNDLE_PATH,
@@ -33,11 +34,7 @@ import {
 
 export type RunnerLayout = { -readonly [K in keyof typeof BARTLEBY_LAYOUT]: string };
 
-export interface ProcInfo {
-  pid: number;
-  ppid: number;
-  uid: number;
-}
+export type { ProcInfo };
 
 export interface RunnerSpawnOptions {
   cwd: string;
@@ -153,7 +150,22 @@ function ancestorsOf(procs: readonly ProcInfo[], pid: number): Set<number> {
 function workerProcs(sys: RunnerSys, procs: readonly ProcInfo[]): ProcInfo[] {
   const worker = sys.ids(BARTLEBY_USERS.worker).uid;
   const skip = new Set<number>([sys.pid, ...ancestorsOf(procs, sys.pid), ...descendantsOf(procs, [sys.pid])]);
-  return procs.filter((p) => p.uid === worker && !skip.has(p.pid));
+  return procs.filter((p) => p.uid === worker && p.container !== true && !skip.has(p.pid));
+}
+
+export function containerProcs(sys: RunnerSys, procs: readonly ProcInfo[]): ProcInfo[] {
+  const worker = sys.ids(BARTLEBY_USERS.worker).uid;
+  return procs.filter((p) => p.uid === worker && p.container === true);
+}
+
+function warnContainers(sys: RunnerSys, seen: Set<number>, procs: readonly ProcInfo[]): void {
+  for (const p of containerProcs(sys, procs)) {
+    if (seen.has(p.pid)) continue;
+    seen.add(p.pid);
+    sys.stderr.write(
+      `friday-runner: warning: container-process: pid ${p.pid} (${p.command ?? 'unknown'}) runs as ${BARTLEBY_USERS.worker}'s uid in another PID namespace; left alone\n`,
+    );
+  }
 }
 
 function resumeHandle(environ: readonly string[] | null): string | null {
@@ -189,9 +201,11 @@ export async function sweepProcesses(sys: RunnerSys, o: { spareResume: boolean }
   if (!o.spareResume && sessions.length > 0)
     throw new ResumeOpenError(`${sessions.length} Bartleby Resume session(s) are open.`);
   const ended = new Set<number>();
+  const warned = new Set<number>();
   let remaining = 0;
   for (let round = 0; round < SWEEP_ROUNDS; round++) {
     const procs = sys.procs();
+    warnContainers(sys, warned, procs);
     const spared = o.spareResume
       ? new Set([
           ...sessions.map((s) => s.pid),
@@ -575,20 +589,6 @@ export async function main(argv: string[], sys: RunnerSys = realSys()): Promise<
   }
 }
 
-function readProc(pid: number): { uid: number; ppid: number; state: string } | null {
-  let text: string;
-  try {
-    text = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
-  } catch {
-    return null;
-  }
-  const uid = /^Uid:\s+(\d+)/m.exec(text);
-  const ppid = /^PPid:\s+(\d+)/m.exec(text);
-  const state = /^State:\s+(\S)/m.exec(text);
-  if (!uid || !ppid) return null;
-  return { uid: Number(uid[1]), ppid: Number(ppid[1]), state: state?.[1] ?? '' };
-}
-
 function lookupUser(name: string): { uid: number; gid: number } {
   for (const line of fs.readFileSync('/etc/passwd', 'utf8').split('\n')) {
     const f = line.split(':');
@@ -654,16 +654,7 @@ export function realSys(): RunnerSys {
     uid: process.getuid?.() ?? -1,
     pid: process.pid,
     ids: lookupUser,
-    procs() {
-      const list: ProcInfo[] = [];
-      for (const name of fs.readdirSync('/proc')) {
-        if (!/^\d+$/.test(name)) continue;
-        const info = readProc(Number(name));
-        if (info === null || info.state === 'Z' || info.state === 'X') continue;
-        list.push({ pid: Number(name), ppid: info.ppid, uid: info.uid });
-      }
-      return list;
-    },
+    procs: () => readProcTable(),
     environ(pid) {
       try {
         return fs

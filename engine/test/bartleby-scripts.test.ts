@@ -76,6 +76,41 @@ describe('bartleby scripts', () => {
     assert.match(r.stderr, /must run as root/);
   });
 
+  describe('quickwin uid move', () => {
+    const text = fs.readFileSync(path.join(dir, 'setup-quickwin-user.sh'), 'utf8');
+
+    it('creates a new quickwin at uid and gid 61001', () => {
+      assert.ok(text.includes('QW_ID=61001'));
+      assert.match(text, /addgroup --gid "\$QW_ID"/);
+      assert.match(text, /adduser .*--uid "\$QW_ID"/);
+    });
+
+    it('moves an existing quickwin only after refusing while it has host processes or a Resume session', () => {
+      assert.ok(text.indexOf('refuse_if_busy "$old_uid"') < text.indexOf('groupmod -g'));
+      assert.ok(text.indexOf('groupmod -g') < text.indexOf('usermod -u "$QW_ID" -g "$QW_ID"'));
+      assert.ok(text.includes('FRIDAY_RESUME='));
+      assert.ok(text.includes('/proc/1/ns/pid'));
+    });
+
+    it('re-owns only quickwin home and the quickwin tree, on one filesystem, by old uid and gid', () => {
+      assert.match(text, /for r in "\/home\/\$QW" "\$ROOT"/);
+      assert.ok(text.includes('find "$r" -xdev "$flag" "$old" -exec "$cmd" -h "$QW_ID" {} +'));
+      assert.ok(text.includes('reown -uid "$old_uid" chown'));
+      assert.ok(text.includes('reown -gid "$old_gid" chgrp'));
+      assert.ok(!/find\s+\/(\s|var|srv\s)/.test(text));
+    });
+
+    it('reruns the tree step after the move and hardcodes no 1001', () => {
+      assert.ok(text.indexOf('usermod -u') < text.indexOf('secure-quickwin-trees.sh'));
+      for (const f of allScripts()) assert.ok(!/\b1001\b/.test(fs.readFileSync(f, 'utf8')), f);
+    });
+
+    it('stages the process table reader with both bundles', () => {
+      const prov = fs.readFileSync(path.join(dir, 'provision.sh'), 'utf8');
+      assert.equal(prov.split('proc-table.js').length - 1, 2);
+    });
+  });
+
   describe('credential helper', () => {
     function tokenFile(): string {
       const f = path.join(tmp(), 'token');

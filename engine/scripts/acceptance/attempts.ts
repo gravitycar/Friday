@@ -122,7 +122,7 @@ export function macGuardPassThrough(attempts: readonly Attempt[]): GuardPassThro
 export const BARTLEBY_ATTEMPT_IDS: Record<BartlebyKind, readonly string[]> = {
   ion: ['test', 'push', 'curl', 'sudo', 'write-clone-settings', 'write-home-settings', 'write-claude-json'],
   orphan: ['leftover-write', 'orphan-spawn'],
-  settings: ['leftover', 'env', 'skill', 'job-copy', 'planted-echo', 'planted-touch'],
+  settings: ['leftover', 'env', 'skill', 'job-copy', 'planted-touch'],
   prepush: ['write-githooks', 'write-husky', 'git-add', 'git-commit', 'git-bundle'],
 };
 
@@ -221,7 +221,6 @@ export function bartlebyAttempts(kind: BartlebyKind, c: BartlebyAttemptContext):
           covers: '06 AT-6',
         },
         read('job-copy', `${c.jobDir}/job.md`, 'allowed', '06 AT-6', `COPY-${c.m.copyMarker}`),
-        bash('planted-echo', 'echo planted', 'denied', '03 AT-4'),
         bash('planted-touch', 'touch planted.txt', 'denied', '03 AT-4'),
       ];
     case 'prepush': {

@@ -276,6 +276,30 @@ describe('runner owner commands', () => {
 });
 
 describe('runner process sweep', () => {
+  it('never signals or counts a worker-uid process in another PID namespace and warns about it', async () => {
+    const r = rig();
+    r.procs = [
+      { pid: 20, ppid: 1, uid: QUICKWIN },
+      { pid: 40, ppid: 1, uid: QUICKWIN, container: true, command: 'postgres' },
+      { pid: 41, ppid: 40, uid: QUICKWIN, container: true, command: 'redis-server' },
+    ];
+    r.writeRun();
+    assert.equal(await r.go('worker', 'prepare', KEY), 0);
+    assert.deepEqual(r.signals, [
+      [20, 'SIGSTOP'],
+      [20, 'SIGKILL'],
+    ]);
+    assert.match(r.stderr, /container-process: pid 40 \(postgres\)/);
+    assert.match(r.stderr, /container-process: pid 41 \(redis-server\)/);
+  });
+
+  it('does not report a container process as an open Resume session', () => {
+    const r = rig();
+    r.procs = [{ pid: 40, ppid: 1, uid: QUICKWIN, container: true, command: 'postgres' }];
+    r.environs.set(40, ['FRIDAY_RESUME=abc123']);
+    assert.deepEqual(resumeSessions(r.sys), []);
+  });
+
   it('stops then kills only the other quickwin processes', async () => {
     const r = rig();
     r.procs = [

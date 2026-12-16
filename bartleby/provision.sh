@@ -28,10 +28,10 @@ for f in "$here"/*.sh; do
 done
 cp -R "$here/bin" "$stage/bin"
 mkdir "$stage/audit"
-cp "$repo/engine/dist/src/bartleby/ownership-audit.js" "$repo/engine/dist/src/bartleby/layout.js" "$stage/audit/"
+cp "$repo/engine/dist/src/bartleby/ownership-audit.js" "$repo/engine/dist/src/bartleby/layout.js" "$repo/engine/dist/src/bartleby/proc-table.js" "$stage/audit/"
 printf '{"type":"module"}\n' > "$stage/audit/package.json"
 mkdir "$stage/runner"
-cp "$repo/engine/dist/src/bartleby/runner.js" "$repo/engine/dist/src/bartleby/layout.js" "$repo/engine/dist/src/bartleby/protocol.js" "$stage/runner/"
+cp "$repo/engine/dist/src/bartleby/runner.js" "$repo/engine/dist/src/bartleby/layout.js" "$repo/engine/dist/src/bartleby/protocol.js" "$repo/engine/dist/src/bartleby/proc-table.js" "$stage/runner/"
 printf '{"type":"module"}\n' > "$stage/runner/package.json"
 
 rsync -a --delete --chmod=Du=rwx,Dgo=,Fu=rwx,Fgo= "$stage"/ "$HOST:.friday-provision/"
