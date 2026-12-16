@@ -18,6 +18,12 @@ STAGE=$HOME/.friday-provision
 
 sudo -n bash "$STAGE/setup-quickwin-user.sh" < /dev/null
 
+qw_gid=$(getent group quickwin | cut -d: -f3)
+if ! id -G | tr ' ' '\n' | grep -qx "$qw_gid"; then
+  echo "provision-remote: quickwin's group ID changed; run bartleby/provision.sh again (a new ssh login picks up the new group). Log out and back in on Bartleby too." >&2
+  exit 1
+fi
+
 for f in "$STAGE"/bin/*; do
   install -m 0755 "$f" /srv/quickwin/bin/
 done

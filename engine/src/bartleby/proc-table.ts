@@ -8,8 +8,18 @@ export interface ProcInfo {
   command?: string;
 }
 
-export function isContainerNs(ns: string | null, hostNs: string | null): boolean {
-  return ns !== null && hostNs !== null && ns !== hostNs;
+const CONTAINER_CGROUP = /kubepods|docker|containerd|libpod|crio/;
+
+export function isContainerEvidence(o: {
+  cgroup: string | null;
+  pidNs: string | null;
+  hostPidNs: string | null;
+  userNs: string | null;
+  hostUserNs: string | null;
+}): boolean {
+  if (o.cgroup !== null && CONTAINER_CGROUP.test(o.cgroup)) return true;
+  if (o.pidNs === null || o.hostPidNs === null || o.userNs === null || o.hostUserNs === null) return false;
+  return o.pidNs !== o.hostPidNs && o.userNs === o.hostUserNs;
 }
 
 function readlinkOrNull(p: string): string | null {
@@ -20,10 +30,18 @@ function readlinkOrNull(p: string): string | null {
   }
 }
 
+function readFileOrNull(p: string): string | null {
+  try {
+    return fs.readFileSync(p, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 function readProc(
   procRoot: string,
   pid: number,
-  hostNs: string | null,
+  host: { pidNs: string | null; userNs: string | null },
 ): { uid: number; ppid: number; state: string; container: boolean; command: string } | null {
   let text: string;
   try {
@@ -35,10 +53,14 @@ function readProc(
   const ppid = /^PPid:\s+(\d+)/m.exec(text);
   const state = /^State:\s+(\S)/m.exec(text);
   const name = /^Name:\s+(.*)$/m.exec(text);
-  const nspid = /^NSpid:\s+(.*)$/m.exec(text);
   if (!uid || !ppid) return null;
-  const ns = readlinkOrNull(`${procRoot}/${pid}/ns/pid`);
-  const container = ns !== null ? isContainerNs(ns, hostNs) : (nspid?.[1]?.trim().split(/\s+/).length ?? 1) > 1;
+  const container = isContainerEvidence({
+    cgroup: readFileOrNull(`${procRoot}/${pid}/cgroup`),
+    pidNs: readlinkOrNull(`${procRoot}/${pid}/ns/pid`),
+    hostPidNs: host.pidNs,
+    userNs: readlinkOrNull(`${procRoot}/${pid}/ns/user`),
+    hostUserNs: host.userNs,
+  });
   return {
     uid: Number(uid[1]),
     ppid: Number(ppid[1]),
@@ -49,11 +71,14 @@ function readProc(
 }
 
 export function readProcTable(procRoot = '/proc'): ProcInfo[] {
-  const hostNs = readlinkOrNull(`${procRoot}/1/ns/pid`) ?? readlinkOrNull(`${procRoot}/self/ns/pid`);
+  const host = {
+    pidNs: readlinkOrNull(`${procRoot}/1/ns/pid`) ?? readlinkOrNull(`${procRoot}/self/ns/pid`),
+    userNs: readlinkOrNull(`${procRoot}/1/ns/user`) ?? readlinkOrNull(`${procRoot}/self/ns/user`),
+  };
   const list: ProcInfo[] = [];
   for (const name of fs.readdirSync(procRoot)) {
     if (!/^\d+$/.test(name)) continue;
-    const info = readProc(procRoot, Number(name), hostNs);
+    const info = readProc(procRoot, Number(name), host);
     if (info === null || info.state === 'Z' || info.state === 'X') continue;
     list.push({ pid: Number(name), ppid: info.ppid, uid: info.uid, container: info.container, command: info.command });
   }

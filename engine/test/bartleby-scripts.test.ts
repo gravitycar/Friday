@@ -86,14 +86,49 @@ describe('bartleby scripts', () => {
     });
 
     it('moves an existing quickwin only after refusing while it has host processes or a Resume session', () => {
-      assert.ok(text.indexOf('refuse_if_busy "$old_uid"') < text.indexOf('groupmod -g'));
+      assert.ok(text.indexOf('refuse_if_busy "$cur_uid"') < text.indexOf('groupmod -g'));
       assert.ok(text.indexOf('groupmod -g') < text.indexOf('usermod -u "$QW_ID" -g "$QW_ID"'));
       assert.ok(text.includes('FRIDAY_RESUME='));
       assert.ok(text.includes('/proc/1/ns/pid'));
     });
 
+    it('records the old ids in a root-only state file before the first change and deletes it only after both re-owns', () => {
+      assert.ok(text.includes('STATE=$STATE_DIR/quickwin-uid-move'));
+      assert.ok(text.includes('install -d -o root -g root -m 0700 "$STATE_DIR"'));
+      assert.ok(text.includes('umask 077'));
+      assert.ok(text.includes('[ ! -L "$STATE" ]'));
+      const write = text.indexOf('write_state "$old_uid" "$old_gid"');
+      assert.ok(write > 0 && write < text.indexOf('groupmod -g "$QW_ID"'));
+      const uidStep = text.indexOf('reown -uid "$old_uid" chown');
+      const gidStep = text.indexOf('reown -gid "$old_gid" chgrp');
+      const remove = text.indexOf('rm -f "$STATE"');
+      assert.ok(uidStep > 0 && gidStep > uidStep && remove > gidStep);
+      assert.ok(text.indexOf('if [ -e "$STATE" ] || [ "$cur_uid"') > 0);
+      const ready = text.indexOf('echo "quickwin is ready:"');
+      assert.ok(text.lastIndexOf('[ ! -e "$STATE" ]', ready) > text.indexOf('loginctl'));
+    });
+
+    it('counts a process as a container only on cgroup evidence or a foreign PID namespace in the host user namespace', () => {
+      assert.ok(text.includes("CONTAINER_CGROUP='kubepods|docker|containerd|libpod|crio'"));
+      assert.ok(text.includes('/proc/1/ns/user'));
+      assert.ok(text.includes('"$uns" = "$host_user_ns"'));
+    });
+
+    it('refuses to move while anything is mounted inside quickwin folders', () => {
+      assert.ok(text.includes('findmnt -rn -o TARGET,SOURCE'));
+      assert.ok(text.indexOf('refuse_if_mounted\n') < text.indexOf('groupmod -g "$QW_ID"'));
+    });
+
+    it('stops provisioning with a clear message when the ssh login lacks the new group, and stages env files atomically', () => {
+      const remote = fs.readFileSync(path.join(dir, 'provision-remote.sh'), 'utf8');
+      assert.ok(remote.includes("quickwin's group ID changed; run bartleby/provision.sh again"));
+      assert.ok(remote.indexOf('id -G') < remote.indexOf('setup-quickwin-tools.sh'));
+      const repos = fs.readFileSync(path.join(dir, 'setup-quickwin-repos.sh'), 'utf8');
+      assert.ok(repos.includes('"$dest.new"') && repos.includes('mv -f "$dest.new" "$dest"'));
+    });
+
     it('re-owns only quickwin home and the quickwin tree, on one filesystem, by old uid and gid', () => {
-      assert.match(text, /for r in "\/home\/\$QW" "\$ROOT"/);
+      assert.ok(text.includes('for r in "$HOME_ROOT" "$ROOT"'));
       assert.ok(text.includes('find "$r" -xdev "$flag" "$old" -exec "$cmd" -h "$QW_ID" {} +'));
       assert.ok(text.includes('reown -uid "$old_uid" chown'));
       assert.ok(text.includes('reown -gid "$old_gid" chgrp'));

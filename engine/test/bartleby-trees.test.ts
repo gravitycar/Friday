@@ -404,8 +404,22 @@ describe('provision-remote against a temp tree', () => {
     for (const n of ['setup-quickwin-tools.sh', 'setup-quickwin-repos.sh', 'setup-quickwin-user.sh'])
       exe(path.join(sb.stage, n), 'echo "step $0" >> "$FAKE_LOG"');
     fs.mkdirSync(path.join(sb.root, 'bin'), { recursive: true });
+    exe(path.join(sb.fake, 'getent'), 'echo "quickwin:x:61001:"');
+    exe(
+      path.join(sb.fake, 'id'),
+      'if [ "$1" = -G ]; then echo "${FAKE_GROUPS:-1000 61001}"; exit 0; fi\nexec /usr/bin/id "$@"',
+    );
   }
   const args = ['--git-name', 'Test User', '--git-email', 'test@example.com'];
+
+  it('stops with a re-login message when the ssh login lacks the new quickwin group', async () => {
+    const sb = sandbox();
+    stageFiles(sb);
+    const res = await sb.bash(sb.rewrite('provision-remote.sh'), args, { FAKE_GROUPS: '1000 1001' });
+    assert.equal(res.code, 1);
+    assert.match(res.stderr, /quickwin's group ID changed; run bartleby\/provision\.sh again/);
+    assert.ok(!sb.logLines().some((l) => l.includes('setup-quickwin-tools.sh')));
+  });
 
   it('installs the audit folder when it is absent', async () => {
     const sb = sandbox();
