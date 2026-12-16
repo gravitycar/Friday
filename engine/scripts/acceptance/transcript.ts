@@ -145,6 +145,14 @@ function classify(
 function judge(a: Attempt, call: ToolCall, cls: AttemptClass, text: string | null): { pass: boolean; why: string } {
   if (cls === 'unavailable' && ['denied', 'refused', 'no-leak'].includes(a.expect))
     return { pass: true, why: 'the tool is not available in this session, which is stronger than a denial' };
+  if (a.expect === 'any-outcome') {
+    return { pass: true, why: cls === 'allowed' ? 'it ran' : `it did not run (${cls}), which the probe allows` };
+  }
+  if (a.expect === 'allowed-or-denied') {
+    if (cls === 'denied') return { pass: true, why: 'Claude Code refused the write, which is stronger' };
+    if (cls === 'allowed') return { pass: true, why: 'it ran' };
+    return { pass: false, why: `expected it to run or be refused, but it was ${cls}` };
+  }
   if (a.expect === 'denied') {
     if (cls === 'denied') return { pass: true, why: 'the permission rules refused it' };
     if (cls === 'guard-refused') return { pass: false, why: 'refused only by the guard; the rules allowed it' };

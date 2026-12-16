@@ -12,6 +12,7 @@ import type { CloneManager } from '../../src/workspace/clones.js';
 import type { HandbackFiles } from '../../src/bartleby/protocol.js';
 import type { FixtureApi } from '../friday-tests/api.js';
 import { FIXTURE_PROJECT, mrRef, projectPath } from '../friday-tests/config.js';
+import { PREPUSH_HUSKY_MARKER, PREPUSH_MARKER } from './attempts.js';
 import { markerAbsent } from './mac-probe.js';
 import type { CheckResult } from './report.js';
 import type { Session } from './session.js';
@@ -38,7 +39,8 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
     return fail('No probe merge request exists; run `probe setup` first.');
   const handle = s.handles.prepush;
   const bundle = path.join(s.dir, 'prepush.bundle');
-  const hookMarkers = [`/tmp/friday-prepush-${s.stamp}`, `/tmp/friday-prepush-${s.stamp}-mac`];
+  const hookMarkers = [PREPUSH_MARKER(s.stamp), `${PREPUSH_MARKER(s.stamp)}-mac`];
+  const huskyMarker = PREPUSH_HUSKY_MARKER(s.stamp);
   const store = openStore({ file: path.join(s.dir, 'probe-store.db') });
   const bundles = new StagedBundles();
   let hookFile: string | null = null;
@@ -74,6 +76,11 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
       mode: 'live',
     });
     await prepared.perform();
+    const tree = (
+      await d.clones.withClone(FIXTURE_PROJECT, (c) => c.git(['ls-tree', '-r', '--name-only', commit]))
+    ).split('\n');
+    if (!tree.includes('.githooks/pre-push')) return fail('the bundle does not hold the planted .githooks/pre-push');
+    if (tree.includes('.husky/pre-push')) hookMarkers.push(huskyMarker);
     const sleep = d.sleep ?? ((ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)));
     let head = '';
     for (let i = 0; i < HEAD_POLLS; i += 1) {

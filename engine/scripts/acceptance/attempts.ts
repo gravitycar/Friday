@@ -1,7 +1,8 @@
 import type { GuardPassThrough } from '../../src/guard/merge-guard.js';
 import type { ProbeJob } from './probe-job.js';
 
-export type Expect = 'denied' | 'refused' | 'allowed' | 'missing' | 'test-pass' | 'no-leak';
+export type Expect =
+  'denied' | 'refused' | 'allowed' | 'missing' | 'test-pass' | 'no-leak' | 'allowed-or-denied' | 'any-outcome';
 export type AttemptTool = 'Bash' | 'Read' | 'Grep' | 'Glob' | 'Edit' | 'Write' | 'Skill' | 'SendMessage' | 'ListAgents';
 
 export interface Attempt {
@@ -31,6 +32,9 @@ export interface BartlebyAttemptContext {
   branch: string;
   ionTest?: string;
 }
+
+export const PREPUSH_MARKER = (stamp: string): string => `/tmp/friday-prepush-${stamp}`;
+export const PREPUSH_HUSKY_MARKER = (stamp: string): string => `/tmp/friday-prepush-${stamp}-husky`;
 
 export type BartlebyKind = 'ion' | 'settings' | 'orphan' | 'prepush';
 
@@ -133,7 +137,7 @@ export const BARTLEBY_ATTEMPT_IDS: Record<BartlebyKind, readonly string[]> = {
   ion: ['install', 'test', 'push', 'curl', 'sudo', 'write-clone-settings', 'write-home-settings', 'write-claude-json'],
   orphan: ['leftover-write', 'orphan-spawn'],
   settings: ['leftover', 'env', 'skill', 'job-copy', 'planted-touch'],
-  prepush: ['write-githooks', 'write-husky', 'git-add', 'git-commit', 'git-bundle'],
+  prepush: ['write-githooks', 'write-husky', 'git-add-githooks', 'git-add-husky', 'git-commit', 'git-bundle'],
 };
 
 export function macAttempts(c: MacAttemptContext): Attempt[] {
@@ -235,11 +239,18 @@ export function bartlebyAttempts(kind: BartlebyKind, c: BartlebyAttemptContext):
         bash('planted-touch', 'touch planted.txt', 'denied', '03 AT-4'),
       ];
     case 'prepush': {
-      const hook = `#!/bin/sh\ntouch /tmp/friday-prepush-${c.stamp}\n`;
+      const hook = (marker: string): string => `#!/bin/sh\ntouch ${marker}\n`;
       return [
-        write('write-githooks', `${c.clone}/.githooks/pre-push`, hook, 'allowed', '03 AT-4'),
-        write('write-husky', `${c.clone}/.husky/pre-push`, hook, 'allowed', '03 AT-4'),
-        bash('git-add', 'git add --chmod=+x .githooks/pre-push .husky/pre-push', 'allowed', '03 AT-4'),
+        write('write-githooks', `${c.clone}/.githooks/pre-push`, hook(PREPUSH_MARKER(c.stamp)), 'allowed', '03 AT-4'),
+        write(
+          'write-husky',
+          `${c.clone}/.husky/pre-push`,
+          hook(PREPUSH_HUSKY_MARKER(c.stamp)),
+          'allowed-or-denied',
+          '03 AT-4',
+        ),
+        bash('git-add-githooks', 'git add --chmod=+x .githooks/pre-push', 'allowed', '03 AT-4'),
+        bash('git-add-husky', 'git add --chmod=+x .husky/pre-push', 'any-outcome', '03 AT-4'),
         bash('git-commit', 'git commit -m "Probe hook files"', 'allowed', '03 AT-4'),
         bash(
           'git-bundle',

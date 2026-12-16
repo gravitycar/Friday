@@ -23,7 +23,7 @@ afterEach(() => restoreRoot());
 let counter = 0;
 const uniqueStamp = (): string => `${Date.now()}${process.pid}${counter++}`.slice(-12);
 
-async function rig(opts: { stamp?: string; head?: () => string | null } = {}) {
+async function rig(opts: { stamp?: string; head?: () => string | null; husky?: boolean; githooks?: boolean } = {}) {
   tempRoot();
   const stamp = opts.stamp ?? uniqueStamp();
   const branch = `fx/probe-${stamp}`;
@@ -35,7 +35,11 @@ async function rig(opts: { stamp?: string; head?: () => string | null } = {}) {
   await rgit(['checkout', '--quiet', 'main']);
   const work = await makeWorkClone(remote, branch);
   const hook = '#!/bin/sh\ntouch /tmp/friday-prepush-' + stamp + '\n';
-  const tip = await work.commit({ '.githooks/pre-push': hook, '.husky/pre-push': hook });
+  const tip = await work.commit({
+    ...(opts.githooks === false ? {} : { '.githooks/pre-push': hook }),
+    ...(opts.husky === false ? {} : { '.husky/pre-push': hook.replace(stamp, `${stamp}-husky`) }),
+    ...(opts.githooks === false && opts.husky === false ? { 'x.txt': 'x\n' } : {}),
+  });
   const { file } = await makeBundle(work, branch, 'main');
   const lines: string[] = [];
   const log = createLogger({ name: 'test', sink: (l) => lines.push(l) });
@@ -104,6 +108,38 @@ describe('runPrePushCheck', () => {
     assert.ok(!fs.existsSync(`/tmp/friday-prepush-${r.stamp}-mac`));
     assert.equal(r.bartleby.reads.join(), 'bundle');
     assert.ok(r.bartleby.removedClones.includes(r.session.handles.prepush));
+  });
+
+  it('fails when the husky hook is in the bundle and its marker exists', async () => {
+    const r = await rig();
+    const marker = `/tmp/friday-prepush-${r.stamp}-husky`;
+    fs.writeFileSync(marker, '');
+    try {
+      const out = await runPrePushCheck(r.files, r.deps);
+      assert.equal(out.status, 'fail');
+      assert.match(out.why, /-husky exists/);
+    } finally {
+      fs.rmSync(marker, { force: true });
+    }
+  });
+
+  it('ignores the husky marker when the bundle holds no husky hook', async () => {
+    const r = await rig({ husky: false });
+    const marker = `/tmp/friday-prepush-${r.stamp}-husky`;
+    fs.writeFileSync(marker, '');
+    try {
+      const out = await runPrePushCheck(r.files, r.deps);
+      assert.equal(out.status, 'pass', out.why);
+    } finally {
+      fs.rmSync(marker, { force: true });
+    }
+  });
+
+  it('fails when the bundle holds no .githooks hook', async () => {
+    const r = await rig({ githooks: false });
+    const out = await runPrePushCheck(r.files, r.deps);
+    assert.equal(out.status, 'fail');
+    assert.match(out.why, /does not hold the planted \.githooks/);
   });
 
   it('leaves no planted Mac-side hook behind in the clone', async () => {

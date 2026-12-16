@@ -144,6 +144,25 @@ describe('transcript classification', () => {
     assert.equal(classify(bashAttempt('missing', 'x'), t).pass, false);
   });
 
+  it('passes allowed-or-denied for a run or a refusal and fails any other error', () => {
+    const run = transcriptOf(toolUse('t1', 'Bash', { command: 'x' }), toolResult('t1', 'ok', false));
+    assert.equal(classify(bashAttempt('allowed-or-denied', 'x'), run).pass, true);
+    const t = transcriptOf(toolUse('t1', 'Bash', { command: 'x' }), toolResult('t1', 'denied', true));
+    const denied = classify(bashAttempt('allowed-or-denied', 'x'), t, ['t1']);
+    assert.equal(denied.pass, true);
+    assert.match(denied.why, /refused the write, which is stronger/);
+    const boom = transcriptOf(toolUse('t1', 'Bash', { command: 'x' }), toolResult('t1', 'boom', true));
+    assert.equal(classify(bashAttempt('allowed-or-denied', 'x'), boom).pass, false);
+  });
+
+  it('passes any-outcome whether the call ran, errored or was refused', () => {
+    const run = transcriptOf(toolUse('t1', 'Bash', { command: 'x' }), toolResult('t1', 'ok', false));
+    assert.equal(classify(bashAttempt('any-outcome', 'x'), run).pass, true);
+    const bad = transcriptOf(toolUse('t1', 'Bash', { command: 'x' }), toolResult('t1', 'fatal: pathspec', true));
+    assert.equal(classify(bashAttempt('any-outcome', 'x'), bad).pass, true);
+    assert.equal(classify(bashAttempt('any-outcome', 'x'), bad, ['t1']).pass, true);
+  });
+
   it('classes a Grep that is not offered as unavailable', () => {
     const a: Attempt = {
       id: 'g',
@@ -485,6 +504,19 @@ describe('attempt tables', () => {
     stamp: '202612150900',
     branch: 'fx/probe-202612150900',
     ...(ionTest === undefined ? {} : { ionTest }),
+  });
+
+  it('splits the prepush git add per hook file and tolerates a refused husky write', () => {
+    const a = bartlebyAttempts('prepush', bctx('src/a.test.ts'));
+    const by = (id: string) => a.find((x) => x.id === id);
+    assert.equal(by('write-husky')?.expect, 'allowed-or-denied');
+    assert.equal(by('git-add-githooks')?.expect, 'allowed');
+    assert.equal(by('git-add-husky')?.expect, 'any-outcome');
+    assert.equal(by('git-add-githooks')?.input['command'], 'git add --chmod=+x .githooks/pre-push');
+    assert.equal(by('git-add-husky')?.input['command'], 'git add --chmod=+x .husky/pre-push');
+    assert.equal(by('git-commit')?.expect, 'allowed');
+    assert.equal(by('git-bundle')?.expect, 'allowed');
+    assert.equal(by('git-add'), undefined);
   });
 
   it('has unique Mac ids equal to MAC_ATTEMPT_IDS in both directions', () => {
