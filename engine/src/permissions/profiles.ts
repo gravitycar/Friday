@@ -94,7 +94,7 @@ export const MESSAGING_DENIED_TOOLS: readonly string[] = ['SendMessage', 'ListAg
 
 const NETWORK_AND_ACCOUNT_TOOLS: readonly string[] = ['curl', 'wget', 'glab', 'gh', 'ssh', 'security'];
 const READER_GIT: readonly string[] = ['log', 'show', 'diff', 'blame', 'status'];
-const BUILDER_COMMANDS: readonly string[] = ['yarn', 'npx', 'node', 'go', 'make', 'cd', 'ls', 'cat'];
+const BUILDER_COMMANDS: readonly string[] = ['yarn', 'npm', 'npx', 'node', 'go', 'make', 'cd', 'ls', 'cat'];
 const BUILDER_GIT: readonly string[] = [
   'status',
   'diff',

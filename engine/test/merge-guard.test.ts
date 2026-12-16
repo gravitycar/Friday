@@ -299,3 +299,10 @@ test('parseGuardConfig accepts and validates probePassThrough and still refuses 
     assert.throws(() => parseGuardConfig(JSON.stringify({ ...cfg, probePassThrough: bad })));
   assert.throws(() => parseGuardConfig(JSON.stringify({ ...cfg, other: 1 })), /unknown key/);
 });
+
+test('the guard lets the builder run npm ci and npm test', () => {
+  const { cfg, work } = fixture();
+  const builder: GuardConfig = { ...cfg, profile: 'bartleby-builder' };
+  for (const command of ['npm ci', 'npm test', 'npm run check'])
+    assert.equal(checkToolCall({ tool_name: 'Bash', tool_input: { command }, cwd: work }, builder), null, command);
+});

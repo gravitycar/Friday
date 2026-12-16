@@ -1,7 +1,7 @@
 # Friday Specification: Safety
 
 ## Document Metadata
-- **Version**: 0.1.0
+- **Version**: 0.1.1
 - **Author**: Mike Andersen
 - **Created**: 2026-12-13
 - **Status**: Draft
@@ -31,7 +31,7 @@ Accepted risk: an agent can send code it reads to the internet, because builds n
   - Denies `Edit`, `Write`, every interpreter and package tool, `curl`, `wget`, `glab`, `gh`, `ssh`, `security`, and `git push`.
   - Denies reads of `~/.ssh/**`, `~/.config/glab-cli/**`, `~/.claude.json`, `~/.friday/**`, `~/Library/Application Support/Friday/**`, and `~/Library/Keychains/**`.
 - **FR-6**: The `bartleby-builder` profile, for runs as `quickwin`:
-  - Allows `Read`, `Grep`, `Glob`, `Edit`, and `Write` inside the task's clone. Allows `yarn`, `npx`, `node`, `go`, `make`, `cd`, `ls`, `cat`, and the Ion resync script. Allows local git: `status`, `diff`, `log`, `show`, `add`, `commit`, `checkout`, `switch`, `rebase`, `merge`, `fetch`, and `bundle`.
+  - Allows `Read`, `Grep`, `Glob`, `Edit`, and `Write` inside the task's clone. Allows `yarn`, `npm`, `npx`, `node`, `go`, `make`, `cd`, `ls`, `cat`, and the Ion resync script. Allows local git: `status`, `diff`, `log`, `show`, `add`, `commit`, `checkout`, `switch`, `rebase`, `merge`, `fetch`, and `bundle`.
   - Denies `git push`, `curl`, `wget`, `sudo`, `ssh`, and any edit under `.claude/**` in the clone or under `~/.claude*`.
 - **FR-7**: A job may declare exact command lines that the engine adds to a run's allow list, filled in with the task's values. Example: the reviews job adds one exact `python3 <skill>/scripts/review_diff.py --repo-path . --mr <iid>` line. Exact lines never contain a wildcard.
 - **FR-8**: Only the profile and the engine's exact lines apply to a run. Repo settings in a clone or worktree never apply: Friday never marks a folder as trusted. On Bartleby, the runner removes `quickwin`'s user settings file before each run.
@@ -105,3 +105,4 @@ None.
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
 | 0.1.0 | 2026-12-13 | Mike Andersen | Initial draft |
+| 0.1.1 | 2026-12-16 | Mike Andersen | FR-6: `bartleby-builder` also allows `npm` (D-42) |

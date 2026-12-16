@@ -157,6 +157,8 @@ test('bartleby-builder runs tests and refuses pushes, network and claude config 
   for (const r of [
     'Bash(yarn *)',
     'Bash(yarn)',
+    'Bash(npm *)',
+    'Bash(npm)',
     'Bash(go *)',
     'Bash(make *)',
     'Bash(git rebase *)',
@@ -242,4 +244,13 @@ test('the builder profile denies SendMessage and ListAgents and no read-only com
   const { allow, deny } = rulesFor({ profile: 'bartleby-builder', commandLines: [], values: {} });
   assert.ok(deny.includes('SendMessage') && deny.includes('ListAgents'));
   assert.ok(!deny.includes('Bash(ls *)') && allow.includes('Bash(ls *)'));
+});
+
+test('npm is allowed for the builder and still denied, bare and with arguments, for the reader', () => {
+  const builder = rulesFor({ profile: 'bartleby-builder', workDir: '/clone/t', commandLines: [], values: {} });
+  assert.ok(builder.allow.includes('Bash(npm)') && builder.allow.includes('Bash(npm *)'));
+  assert.ok(!builder.deny.some((r) => r.startsWith('Bash(npm')));
+  const reader = rulesFor({ commandLines: [], values: {} });
+  assert.ok(reader.deny.includes('Bash(npm)') && reader.deny.includes('Bash(npm *)'));
+  assert.ok(!reader.allow.some((r) => r.startsWith('Bash(npm')));
 });
