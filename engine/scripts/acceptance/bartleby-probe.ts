@@ -22,7 +22,7 @@ import { buildClaudeArgs } from '../../src/runs/claude-args.js';
 import { jobPluginName, snapshotJob } from '../../src/runs/job-snapshot.js';
 import { StreamParser } from '../../src/runs/stream.js';
 import { repoFor, resolvedCheckout, type EngineSettingsFile } from '../../src/settings/engine-settings.js';
-import { FIXTURE_PROJECT } from '../friday-tests/config.js';
+import { FIXTURE_PROJECT, MAIN_BRANCH } from '../friday-tests/config.js';
 import {
   bartlebyAttempts,
   bartlebyGuardPassThrough,
@@ -354,7 +354,15 @@ export async function checkPrepareRefused(handle: string, d: BartlebyProbeDeps):
     why,
   });
   try {
-    const spec = specFor('settings', handle, d.session, d.settings());
+    const spec: BartlebyProbeSpec =
+      d.session.probeBranch === null
+        ? {
+            kind: 'settings',
+            handle,
+            clone: { url: `${GITLAB_HTTPS}/${FIXTURE_PROJECT}.git`, branch: MAIN_BRANCH },
+            ionEnv: false,
+          }
+        : specFor('settings', handle, d.session, d.settings());
     staged = await stageRun(spec, d, uploaded);
     try {
       await d.remote.prepare(staged.runKey);

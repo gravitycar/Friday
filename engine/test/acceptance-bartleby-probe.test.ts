@@ -227,6 +227,19 @@ describe('checkPrepareRefused', () => {
     assert.deepEqual(r.remote.removedClones, ['tk_probehandle0001']);
   });
 
+  it('needs no probe branch and clones the fixture main branch', async () => {
+    const r = await rig();
+    r.session.probeBranch = null;
+    r.remote.failures.set('prepare', new BartlebyResumeOpenError());
+    const out = await checkPrepareRefused('tk_probehandle0004', r.deps);
+    assert.equal(out.status, 'pass', out.why);
+    assert.ok(!r.remote.calls.includes('startRun'));
+    r.remote.failures.delete('prepare');
+    const ok = await checkPrepareRefused('tk_probehandle0005', r.deps);
+    assert.equal(ok.status, 'fail');
+    assert.throws(() => specFor('settings', 'tk_x', r.session, r.deps.settings()), UsageError);
+  });
+
   it('fails when prepare succeeds, saying the cleanup ran while a Resume session was open', async () => {
     const r = await rig();
     const out = await checkPrepareRefused('tk_probehandle0002', r.deps);

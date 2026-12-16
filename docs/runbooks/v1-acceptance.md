@@ -59,7 +59,7 @@ All live runs reach only `friday-tests`.
 3. Rebases and the Resume wait:
    1. `acc live arm rebases` (the engine is still paused).
    2. Open a Bartleby Resume session on the MR Comments fix child: the app's Resume button, or the command from `tasks.resumeCommand` (it carries `FRIDAY_RESUME`). Leave it open.
-   3. `friday resume`. Wait until the conflict child shows "Waiting for Bartleby", then `friday pause` and `acc live verify resume-wait` (it also confirms the pre-run cleanup refuses with exit 76).
+   3. `friday resume`. Wait until the conflict child shows "Waiting for Bartleby", then `friday pause` and `acc live verify resume-wait` (it also confirms the pre-run cleanup refuses with exit 76; that check needs no probe branch, so it works after `probe teardown`).
    4. Close the Resume session. `friday resume`, wait for the task to close or escalate, `friday pause`.
    5. `acc live verify rebase` and `acc live verify resume-released`.
 4. `acc live disarm`, then `acc live restore`. The pending-restore file under the Friday app support folder (`acceptance/pending-restore.json`) is removed by `live restore`; while it exists, `probe setup`, `live scope` and `report` refuse. `acc live status` must say "Nothing is changed."
