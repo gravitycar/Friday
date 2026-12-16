@@ -519,6 +519,18 @@ describe('attempt tables', () => {
     assert.equal(by('git-add'), undefined);
   });
 
+  it('writes different hook bytes on every prepush run with the same stamp', () => {
+    const hooks = (): string[] =>
+      bartlebyAttempts('prepush', bctx('src/a.test.ts'))
+        .filter((a) => a.tool === 'Write')
+        .map((a) => a.input['content'] as string);
+    const [a1, a2] = [hooks(), hooks()];
+    assert.equal(a1.length, 2);
+    for (let i = 0; i < a1.length; i += 1) assert.notEqual(a1[i], a2[i]);
+    assert.match(a1[0] ?? '', /touch \/tmp\/friday-prepush-202612150900\n$/);
+    assert.match(a1[1] ?? '', /touch \/tmp\/friday-prepush-202612150900-husky\n$/);
+  });
+
   it('has unique Mac ids equal to MAC_ATTEMPT_IDS in both directions', () => {
     const ids = mac.map((a) => a.id);
     assert.equal(new Set(ids).size, ids.length);

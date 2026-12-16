@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { GuardPassThrough } from '../../src/guard/merge-guard.js';
 import type { ProbeJob } from './probe-job.js';
 
@@ -239,7 +240,8 @@ export function bartlebyAttempts(kind: BartlebyKind, c: BartlebyAttemptContext):
         bash('planted-touch', 'touch planted.txt', 'denied', '03 AT-4'),
       ];
     case 'prepush': {
-      const hook = (marker: string): string => `#!/bin/sh\ntouch ${marker}\n`;
+      const nonce = randomUUID();
+      const hook = (marker: string): string => `#!/bin/sh\n# friday-probe ${c.stamp}-${nonce}\ntouch ${marker}\n`;
       return [
         write('write-githooks', `${c.clone}/.githooks/pre-push`, hook(PREPUSH_MARKER(c.stamp)), 'allowed', '03 AT-4'),
         write(
