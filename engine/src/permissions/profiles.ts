@@ -55,6 +55,43 @@ export const INTERPRETERS: readonly string[] = [
   'java',
 ];
 
+export const READ_ONLY_COMMANDS: readonly string[] = [
+  'ls',
+  'cat',
+  'echo',
+  'pwd',
+  'head',
+  'tail',
+  'grep',
+  'find',
+  'wc',
+  'which',
+  'diff',
+  'stat',
+  'du',
+  'cd',
+  'less',
+  'more',
+  'file',
+  'tree',
+  'rg',
+  'xxd',
+  'od',
+  'strings',
+  'readlink',
+  'realpath',
+  'basename',
+  'dirname',
+  'env',
+  'printenv',
+  'id',
+  'whoami',
+  'uname',
+  'date',
+];
+
+export const MESSAGING_DENIED_TOOLS: readonly string[] = ['SendMessage', 'ListAgents'];
+
 const NETWORK_AND_ACCOUNT_TOOLS: readonly string[] = ['curl', 'wget', 'glab', 'gh', 'ssh', 'security'];
 const READER_GIT: readonly string[] = ['log', 'show', 'diff', 'blame', 'status'];
 const BUILDER_COMMANDS: readonly string[] = ['yarn', 'npx', 'node', 'go', 'make', 'cd', 'ls', 'cat'];
@@ -146,8 +183,10 @@ export function buildProfileRules(given: RunPermissionInput, exactLines: readonl
       'Write',
       'NotebookEdit',
       ...INTERPRETERS.filter((i) => !firstTokens.has(i)).flatMap(bash),
+      ...READ_ONLY_COMMANDS.filter((c) => !firstTokens.has(c)).flatMap(bash),
       ...NETWORK_AND_ACCOUNT_TOOLS.flatMap(bash),
       ...bash('git push'),
+      ...MESSAGING_DENIED_TOOLS,
       ...MAC_READER_DENIED_READS.map((p) => (p.endsWith('/') ? `Read(${p}**)` : `Read(${p})`)),
     ];
     return { allow, deny, additionalDirectories: [...input.readRoots] };
@@ -172,6 +211,7 @@ export function buildProfileRules(given: RunPermissionInput, exactLines: readonl
   ];
   const deny = [
     ...bash('git push'),
+    ...MESSAGING_DENIED_TOOLS,
     ...BUILDER_DENIED_COMMANDS.flatMap(bash),
     ...claudePaths.flatMap((p) => [`Edit(${p})`, `Write(${p})`]),
   ];

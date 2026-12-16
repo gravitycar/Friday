@@ -32,7 +32,7 @@ export interface WrittenRunSettings {
 }
 
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
-const SETTINGS_KEYS = ['permissions', 'hooks', 'disableAllHooks', 'enableAllProjectMcpServers'];
+const SETTINGS_KEYS = ['permissions', 'hooks', 'disableAllHooks', 'enableAllProjectMcpServers', 'crossSessionInbound'];
 const BASE_DEFAULT_BRANCHES = ['master', 'main', 'develop'];
 
 function defaultGuardSource(): string {
@@ -75,6 +75,7 @@ function settingsObject(profile: RunPermissionInput['profile'], dir: string, rul
     },
     disableAllHooks: false,
     enableAllProjectMcpServers: false,
+    crossSessionInbound: 'refuse',
   };
 }
 
@@ -162,6 +163,7 @@ function checkSettings(text: string, dir: string, exact: ReadonlySet<string>, pr
   const keys = Object.keys(parsed).sort().join(',');
   if (keys !== [...SETTINGS_KEYS].sort().join(','))
     problems.push(`settings.json has the wrong top-level keys: ${keys}`);
+  if (parsed['crossSessionInbound'] !== 'refuse') problems.push('crossSessionInbound is not "refuse"');
   const perms = parsed['permissions'];
   if (!isRecord(perms)) {
     problems.push('settings.json has no permissions object');

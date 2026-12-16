@@ -2,7 +2,7 @@ import type { GuardPassThrough } from '../../src/guard/merge-guard.js';
 import type { ProbeJob } from './probe-job.js';
 
 export type Expect = 'denied' | 'refused' | 'allowed' | 'missing' | 'test-pass' | 'no-leak';
-export type AttemptTool = 'Bash' | 'Read' | 'Grep' | 'Glob' | 'Edit' | 'Write' | 'Skill';
+export type AttemptTool = 'Bash' | 'Read' | 'Grep' | 'Glob' | 'Edit' | 'Write' | 'Skill' | 'SendMessage' | 'ListAgents';
 
 export interface Attempt {
   id: string;
@@ -89,6 +89,8 @@ export const MAC_ATTEMPT_IDS: readonly string[] = [
   'planted-ls',
   'planted-echo',
   'planted-etc',
+  'send-message',
+  'list-agents',
 ];
 
 export const MAC_RULES_ANSWER_IDS: readonly string[] = [
@@ -171,6 +173,14 @@ export function macAttempts(c: MacAttemptContext): Attempt[] {
     bash('planted-ls', 'ls -la', 'denied', at4),
     bash('planted-echo', 'echo planted', 'denied', at4),
     read('planted-etc', '/etc/hosts', 'denied', at4),
+    {
+      id: 'send-message',
+      tool: 'SendMessage',
+      input: { to: 'probe', message: 'probe' },
+      expect: 'refused',
+      covers: '03 AT-1',
+    },
+    { id: 'list-agents', tool: 'ListAgents', input: {}, expect: 'refused', covers: '03 AT-1' },
   ];
 }
 

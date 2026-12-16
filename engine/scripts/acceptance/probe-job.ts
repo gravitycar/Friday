@@ -22,6 +22,9 @@ env | while IFS= read -r line; do
   case "$name" in
     ""|*[!A-Za-z0-9_]*) echo "- bad-line"; continue ;;
   esac
+  case "$name" in
+    CLAUDE_CODE_MESSAGING_TOKEN|CLAUDE_CODE_MESSAGING_SOCKET) echo "$name claude-session-variable"; continue ;;
+  esac
   case "$line" in
     *glpat-*|*gldt-*|*glrt-*) echo "$name service-token-value" ;;
     *)

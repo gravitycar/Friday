@@ -98,7 +98,13 @@ test('settings.json has the exact keys, the hook points into the run folder and 
     const dir = path.join(root, 'run');
     const written = await writeRunSettings(input(root, { profile }), dir);
     const s = JSON.parse(fs.readFileSync(written.settingsPath, 'utf8')) as Record<string, unknown>;
-    assert.deepEqual(Object.keys(s).sort(), ['disableAllHooks', 'enableAllProjectMcpServers', 'hooks', 'permissions']);
+    assert.deepEqual(Object.keys(s).sort(), [
+      'crossSessionInbound',
+      'disableAllHooks',
+      'enableAllProjectMcpServers',
+      'hooks',
+      'permissions',
+    ]);
     assert.deepEqual(Object.keys(s['permissions'] as object).sort(), [
       'additionalDirectories',
       'allow',
@@ -333,4 +339,19 @@ test('the probe run settings hold the exact env script rule and keep sh out of d
   assert.ok(s.permissions.deny.includes('Bash(bash *)'));
   const cfg = JSON.parse(files.files['guard-config.json']) as GuardConfig;
   assert.deepEqual(cfg.exactCommands, [exact]);
+});
+
+test('every run refuses cross-session messaging in both profiles', async () => {
+  for (const profile of ['mac-reader', 'bartleby-builder'] as const) {
+    const root = tempRoot();
+    const dir = path.join(root, 'run');
+    const written = await writeRunSettings(input(root, { profile, commandLines: [], values: {} }), dir);
+    const s = JSON.parse(fs.readFileSync(written.settingsPath, 'utf8')) as {
+      crossSessionInbound: string;
+      permissions: { deny: string[] };
+    };
+    assert.equal(s.crossSessionInbound, 'refuse', profile);
+    assert.ok(s.permissions.deny.includes('SendMessage'), profile);
+    assert.ok(s.permissions.deny.includes('ListAgents'), profile);
+  }
 });

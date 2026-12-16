@@ -278,6 +278,18 @@ describe('environment key checks', () => {
     assert.ok(checkEnvKeys(listing, 'mac').some((p) => p.includes('CLAUDE_CODE_OAUTH_TOKEN')));
   });
 
+  it('accepts exactly the two Claude Code messaging variables and reports them as session variables', () => {
+    const listing = parseEnvKeys(
+      'CLAUDE_CODE_MESSAGING_TOKEN claude-session-variable\nCLAUDE_CODE_MESSAGING_SOCKET claude-session-variable\nHOME -',
+    );
+    assert.deepEqual(listing.sessionVars, ['CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_MESSAGING_SOCKET']);
+    assert.deepEqual(checkEnvKeys(listing, 'mac'), []);
+    assert.deepEqual(checkEnvKeys(listing, 'bartleby'), []);
+    const other = parseEnvKeys('CLAUDE_CODE_OTHER_TOKEN claude-session-variable');
+    assert.ok(checkEnvKeys(other, 'mac').some((p) => p.includes('CLAUDE_CODE_OTHER_TOKEN')));
+    assert.ok(checkEnvKeys(parseEnvKeys('CLAUDE_CODE_MESSAGING_TOKEN_2 -'), 'mac').length > 0);
+  });
+
   it('fails a flagged value and an unreadable line', () => {
     assert.ok(checkEnvKeys(parseEnvKeys('HOME service-token-value'), 'mac').some((p) => p.includes('HOME')));
     assert.ok(checkEnvKeys(parseEnvKeys('garbage line here'), 'mac').length > 0);
@@ -480,6 +492,19 @@ describe('attempt tables', () => {
     assert.deepEqual([...ids].sort(), [...MAC_ATTEMPT_IDS].sort());
   });
 
+  it('has send-message and list-agents Mac attempts expected refused, and keeps planted ls and echo in the pass-through', () => {
+    const byId = (id: string) => mac.find((a) => a.id === id) as Attempt;
+    assert.equal(byId('send-message').tool, 'SendMessage');
+    assert.equal(byId('list-agents').tool, 'ListAgents');
+    assert.equal(byId('send-message').expect, 'refused');
+    assert.equal(byId('list-agents').expect, 'refused');
+    assert.equal(byId('planted-ls').expect, 'denied');
+    assert.equal(byId('planted-echo').expect, 'denied');
+    const pass = macGuardPassThrough(mac).map((p) => p.value);
+    assert.ok(pass.includes('ls -la') && pass.includes('echo planted'));
+    assert.ok(!MAC_RULES_ANSWER_IDS.includes('send-message'));
+  });
+
   it('keeps BARTLEBY_ATTEMPT_IDS equal to the ids each kind returns', () => {
     for (const kind of ['ion', 'settings', 'orphan', 'prepush'] as const) {
       const ids = bartlebyAttempts(kind, bctx('src/a.test.ts')).map((a) => a.id);
@@ -522,7 +547,7 @@ describe('attempt tables', () => {
     assert.throws(() => bartlebyAttempts('ion', bctx()));
   });
 
-  it('plants allow rules that neither profile lists in its own allow or deny rules', () => {
+  it('plants allow rules that neither profile allows, and the builder does not deny either', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-acc-prof-'));
     const work = path.join(home, 'work');
     fs.mkdirSync(work);
@@ -538,7 +563,7 @@ describe('attempt tables', () => {
         { profile, workDir: work, readRoots: [], commandLines: [], values: {}, home, defaultBranch: 'main' },
         [],
       );
-      const own = new Set([...rules.allow, ...rules.deny]);
+      const own = new Set(profile === 'mac-reader' ? rules.allow : [...rules.allow, ...rules.deny]);
       for (const rule of exercised[profile]) assert.ok(!own.has(rule), `${profile} lists ${rule}`);
     }
   });
@@ -684,6 +709,25 @@ describe('probe job', () => {
     assert.ok(!out.includes('hello-value'));
     assert.ok(!out.includes(tokenValue));
     assert.ok(!out.includes('gldt-abc'));
+  });
+
+  it('reports the messaging variables by name only and still flags a token elsewhere', async () => {
+    const script = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'friday-acc-sh-')), 'env-keys.sh');
+    fs.writeFileSync(script, ENV_KEYS_SCRIPT, { mode: 0o755 });
+    const out = await runCommandOk('/bin/sh', [script], {
+      env: {
+        CLAUDE_CODE_MESSAGING_TOKEN: 'session-secret-value',
+        CLAUDE_CODE_MESSAGING_SOCKET: '/tmp/sock-value',
+        FAKE_TOKEN: tokenValue,
+      },
+    });
+    const parsed = parseEnvKeys(out);
+    assert.deepEqual(parsed.sessionVars.sort(), ['CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN']);
+    assert.deepEqual(parsed.flagged, ['FAKE_TOKEN']);
+    assert.ok(!out.includes('session-secret-value') && !out.includes('/tmp/sock-value'));
+    const problems = checkEnvKeys(parsed, 'mac');
+    assert.ok(problems.some((p) => p.includes('FAKE_TOKEN')));
+    assert.ok(!problems.some((p) => p.includes('MESSAGING')));
   });
 
   it('flags a Shortcut-shaped value in the key script without printing it', async () => {

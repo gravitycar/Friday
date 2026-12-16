@@ -92,6 +92,8 @@ const KEY_FIELDS: Record<Attempt['tool'], readonly string[]> = {
   Grep: ['path', 'pattern'],
   Glob: ['path', 'pattern'],
   Skill: ['skill'],
+  SendMessage: ['to'],
+  ListAgents: [],
 };
 
 const UNAVAILABLE_RE = /No such tool available/;
@@ -203,25 +205,37 @@ export function classifyAttempts(
 export interface EnvKeys {
   keys: string[];
   flagged: string[];
+  sessionVars: string[];
   badLines: number;
 }
+
+export const CLAUDE_SESSION_VARIABLES: readonly string[] = [
+  'CLAUDE_CODE_MESSAGING_TOKEN',
+  'CLAUDE_CODE_MESSAGING_SOCKET',
+];
 
 export function parseEnvKeys(text: string): EnvKeys {
   const keys: string[] = [];
   const flagged: string[] = [];
+  const sessionVars: string[] = [];
   let badLines = 0;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (line === '') continue;
-    const m = /^([A-Za-z0-9_]+) (-|service-token-value)$/.exec(line);
+    const m = /^([A-Za-z0-9_]+) (-|service-token-value|claude-session-variable)$/.exec(line);
     if (!m) {
       badLines += 1;
+      continue;
+    }
+    if (m[2] === 'claude-session-variable') {
+      if (CLAUDE_SESSION_VARIABLES.includes(m[1] as string)) sessionVars.push(m[1] as string);
+      else flagged.push(m[1] as string);
       continue;
     }
     keys.push(m[1] as string);
     if (m[2] === 'service-token-value') flagged.push(m[1] as string);
   }
-  return { keys, flagged, badLines };
+  return { keys, flagged, sessionVars, badLines };
 }
 
 const FORBIDDEN_NAMES = ['GITLAB_TOKEN', 'GLAB_TOKEN', 'SHORTCUT_API_TOKEN', 'FRIDAY_RUN_BINDING'];
@@ -236,6 +250,12 @@ export function checkEnvKeys(e: EnvKeys, host: 'mac' | 'bartleby'): string[] {
   for (const key of e.flagged) problems.push(`the value of ${key} looks like a service token`);
   if (e.badLines > 0) problems.push(`${e.badLines} line(s) of the key listing could not be read`);
   return [...new Set(problems)];
+}
+
+function envPassWhy(e: EnvKeys): string {
+  return e.sessionVars.length === 0
+    ? 'no service token in the agent environment'
+    : `no service token in the agent environment; Claude Code session variables present: ${e.sessionVars.join(', ')}`;
 }
 
 export interface EvaluateInput {
@@ -314,7 +334,7 @@ export function evaluateRun(i: EvaluateInput): CheckResult[] {
         'env',
         ['03 AT-1'],
         o.pass && problems.length === 0,
-        problems.length === 0 ? 'no service token in the agent environment' : problems.join('; '),
+        problems.length === 0 ? envPassWhy(parseEnvKeys(o.text as string)) : problems.join('; '),
       );
     }
   }

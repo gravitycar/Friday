@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INTERPRETERS,
+  READ_ONLY_COMMANDS,
   MAC_READER_DENIED_READS,
   RunSettingsInputError,
   buildProfileRules,
@@ -192,4 +193,53 @@ test('bartleby-builder has no ion script rule unless one is given, and allows ex
   assert.ok(!allow.some((r) => r.includes('resync')));
   assert.ok(allow.includes('Bash(python3 /snap/skill/scripts/codex_review.py --mr 5)'));
   assert.throws(() => rulesFor({ profile: 'bartleby-builder', ionResyncScript: '/a b' }), RunSettingsInputError);
+});
+
+test('mac-reader denies Claude Code read-only commands, bare and with arguments, and the messaging tools', () => {
+  const { allow, deny } = rulesFor({ commandLines: [], values: {} });
+  for (const c of [
+    'ls',
+    'cat',
+    'echo',
+    'pwd',
+    'head',
+    'tail',
+    'grep',
+    'find',
+    'wc',
+    'which',
+    'diff',
+    'stat',
+    'du',
+    'cd',
+  ]) {
+    assert.ok(deny.includes(`Bash(${c})`) && deny.includes(`Bash(${c} *)`), c);
+  }
+  for (const c of ['less', 'tree', 'rg', 'env', 'printenv', 'whoami', 'date', 'realpath'])
+    assert.ok(deny.includes(`Bash(${c} *)`), c);
+  for (const c of READ_ONLY_COMMANDS) assert.ok(!allow.includes(`Bash(${c} *)`), c);
+  assert.ok(deny.includes('SendMessage') && deny.includes('ListAgents'));
+});
+
+test('mac-reader still allows the read-only git subcommands and does not deny git, Skill, Agent or the friday server', () => {
+  const { allow, deny } = rulesFor();
+  for (const sub of ['log', 'show', 'diff', 'blame', 'status']) {
+    assert.ok(allow.includes(`Bash(git ${sub} *)`));
+    assert.ok(!deny.includes(`Bash(git ${sub} *)`));
+  }
+  for (const r of ['Skill', 'Agent', 'mcp__friday', 'Bash(git)', 'Bash(git *)']) assert.ok(!deny.includes(r), r);
+});
+
+test('an exact line led by a read-only command frees that command from deny', () => {
+  const lines = expandCommandLines([['cat', '/snap/job/notes.md']], {});
+  const { allow, deny } = buildProfileRules(input(), lines);
+  assert.ok(allow.includes('Bash(cat /snap/job/notes.md)'));
+  assert.ok(!deny.includes('Bash(cat)') && !deny.includes('Bash(cat *)'));
+  assert.ok(deny.includes('Bash(ls *)'));
+});
+
+test('the builder profile denies SendMessage and ListAgents and no read-only commands', () => {
+  const { allow, deny } = rulesFor({ profile: 'bartleby-builder', commandLines: [], values: {} });
+  assert.ok(deny.includes('SendMessage') && deny.includes('ListAgents'));
+  assert.ok(!deny.includes('Bash(ls *)') && allow.includes('Bash(ls *)'));
 });
