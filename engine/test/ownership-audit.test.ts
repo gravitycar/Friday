@@ -12,6 +12,7 @@ import {
   formatReport,
   main,
   runAudit,
+  searchableBy,
   writableBy,
 } from '../src/bartleby/ownership-audit.js';
 
@@ -74,6 +75,7 @@ function cleanProbe(over: Partial<AuditProbe> = {}): AuditProbe {
     groupName: (g) => GROUPS[g] ?? String(g),
     aclPaths: () => [],
     canWrite: () => false,
+    canSearch: () => false,
     sudoRights: () => 'User quickwin is not allowed to run sudo on bartleby.',
     lingerOn: () => false,
     cronDenied: () => true,
@@ -108,6 +110,17 @@ describe('writableBy', () => {
     assert.equal(writableBy(node(1000, 1001, 0o644), QW), false);
     assert.equal(writableBy(node(1000, 1000, 0o666), QW), true);
     assert.equal(writableBy(node(1000, 1000, 0o755), QW), false);
+  });
+});
+
+describe('searchableBy', () => {
+  it('uses only the first matching class', () => {
+    assert.equal(searchableBy(node(1001, 5, 0o077, 'dir'), QW), false);
+    assert.equal(searchableBy(node(1001, 5, 0o601, 'dir'), QW), false);
+    assert.equal(searchableBy(node(1000, 1001, 0o701, 'dir'), QW), false);
+    assert.equal(searchableBy(node(1000, 1000, 0o001, 'dir'), QW), true);
+    assert.equal(searchableBy(node(1001, 5, 0o100, 'dir'), QW), true);
+    assert.equal(searchableBy(node(1000, 1001, 0o010, 'dir'), QW), true);
   });
 });
 
@@ -180,6 +193,73 @@ describe('runAudit', () => {
     const r = runAudit(f, cleanProbe(), idle);
     assert.ok(!r.some((x) => x.severity === 'fail'));
     assert.ok(has(r, 'unreachable-writable', '/home/mike'));
+  });
+
+  it('fails a dangling symlink when the worker can write a grandparent of the nearest folder', () => {
+    const f = cleanFs()
+      .dir('/srv/x', 1001, 1001, 0o755)
+      .dir('/srv/x/locked', 1000, 1000, 0o755)
+      .put('/srv/quickwin/bin/tool', node(1000, 1000, 0o777, 'symlink'));
+    f.targetText.set('/srv/quickwin/bin/tool', '/srv/x/locked/sub/tool');
+    f.realpath = (p) => (p === '/srv/quickwin/bin/tool' ? null : f.nodes.has(p) ? p : null);
+    const r = runAudit(f, cleanProbe(), idle);
+    const hit = r.find((x) => x.rule === 'symlink-escape');
+    assert.ok(hit);
+    assert.match(hit.detail, /through \/srv\/x\b/);
+  });
+
+  it('fails dangling links through a link followed before dot-dot', () => {
+    const f = cleanFs()
+      .dir('/opt', 0, 0, 0o755)
+      .dir('/opt/vendor', 0, 0, 0o755)
+      .dir('/srv/shared', 1001, 1001, 0o755)
+      .dir('/srv/shared/v1', 1001, 1001, 0o755)
+      .put('/opt/vendor/current', node(0, 0, 0o777, 'symlink'))
+      .put('/usr/local/bin/tool', node(0, 0, 0o777, 'symlink'));
+    f.targetText.set('/opt/vendor/current', '/srv/shared/v1');
+    f.targetText.set('/usr/local/bin/tool', '/opt/vendor/current/../bin/tool');
+    f.realpath = (p) => (p === '/usr/local/bin/tool' ? null : f.nodes.has(p) ? p : null);
+    const r = runAudit(f, cleanProbe(), idle);
+    const hit = r.find((x) => x.rule === 'writable-by-worker' && x.path === '/srv/shared');
+    const link = r.find((x) => x.rule === 'symlink-escape' && x.path === '/usr/local/bin/tool');
+    assert.ok(hit || link);
+    assert.ok(link);
+    assert.match(link.detail, /\/srv\/shared\/bin\/tool/);
+  });
+
+  it('fails a dangling link whose text cannot be read', () => {
+    const f = cleanFs().put('/srv/quickwin/bin/tool', node(1000, 1000, 0o777, 'symlink'));
+    f.realpath = (p) => (p === '/srv/quickwin/bin/tool' ? null : f.nodes.has(p) ? p : null);
+    assert.ok(has(runAudit(f, cleanProbe(), idle), 'symlink-escape', '/srv/quickwin/bin/tool'));
+  });
+
+  it('keeps a snap-style dangling link quiet when its folder is unreachable', () => {
+    const f = cleanFs()
+      .dir('/home/mike', 1000, 1000, 0o750)
+      .dir('/home/mike/snap', 1000, 1000, 0o700)
+      .dir('/home/mike/snap/firefox', 1000, 1000, 0o700)
+      .put('/home/mike/snap/firefox/current', node(1000, 1000, 0o777, 'symlink'));
+    f.targetText.set('/home/mike/snap/firefox/current', '7777');
+    f.realpath = (p) => (p === '/home/mike/snap/firefox/current' ? null : f.nodes.has(p) ? p : null);
+    assert.deepEqual(runAudit(f, cleanProbe(), idle), []);
+  });
+
+  it('treats an ancestor the kernel lets the worker search as reachable', () => {
+    const f = cleanFs()
+      .dir('/srv/data', 1000, 1000, 0o750)
+      .put('/srv/data/f', node(1000, 1000, 0o666))
+      .put('/home/mike/link', node(1000, 1000, 0o777, 'symlink'));
+    f.links.set('/home/mike/link', '/srv/data/f');
+    const asked: string[] = [];
+    const probe = cleanProbe({
+      canSearch: (_u, d) => {
+        asked.push(d);
+        return d === '/srv/data';
+      },
+    });
+    const r = runAudit(f, probe, idle);
+    assert.ok(has(r, 'writable-by-worker', '/srv/data/f'));
+    assert.deepEqual(asked, ['/srv/data']);
   });
 
   it('warns, not fails, for a world-writable file under a home the worker cannot enter', () => {

@@ -36,6 +36,7 @@ export interface AuditProbe {
   groupName(gid: number): string;
   aclPaths(root: string): string[];
   canWrite(user: string, p: string): boolean;
+  canSearch(user: string, dir: string): boolean;
   sudoRights(user: string): string;
   lingerOn(user: string): boolean;
   cronDenied(user: string): boolean;
@@ -207,7 +208,8 @@ class Audit {
     const node = this.fs.lstat(dir);
     if (!node || node.kind !== 'dir') return true;
     if (this.aclPaths.has(dir)) return true;
-    return searchableBy(node, this.worker);
+    if (searchableBy(node, this.worker)) return true;
+    return this.probe.canSearch(this.worker.name, dir);
   }
 
   private blockerOf(p: string): string | null {
@@ -310,7 +312,7 @@ class Audit {
   private checkSymlink(link: string, rule: 'symlink-escape' | 'writable-by-worker'): void {
     const target = this.fs.realpath(link);
     if (target === null) {
-      this.checkDangling(link, link, 0);
+      this.checkDangling(link);
       return;
     }
     for (const q of [target, ...ancestorsOf(target)]) {
@@ -335,9 +337,42 @@ class Audit {
     }
   }
 
-  private checkDangling(link: string, at: string, hops: number): void {
-    const text = this.fs.readlink(at);
-    if (text === null || hops >= MAX_LINK_HOPS) {
+  private firstMissingFolder(link: string): { folder: string; target: string } | null {
+    const first = this.fs.readlink(link);
+    if (first === null) return null;
+    const home = path.posix.dirname(link);
+    let cur = this.fs.realpath(home) ?? home;
+    let hops = 1;
+    let parts = first.split('/');
+    if (first.startsWith('/')) cur = '/';
+    while (parts.length > 0) {
+      const c = parts.shift() as string;
+      if (c === '' || c === '.') continue;
+      if (c === '..') {
+        cur = path.posix.dirname(cur);
+        continue;
+      }
+      const next = path.posix.join(cur, c);
+      const node = this.fs.lstat(next);
+      if (node === null) return { folder: cur, target: path.posix.join(next, ...parts) };
+      if (node.kind === 'symlink') {
+        hops += 1;
+        if (hops > MAX_LINK_HOPS) return null;
+        const t = this.fs.readlink(next);
+        if (t === null) return null;
+        if (t.startsWith('/')) cur = '/';
+        parts = [...t.split('/'), ...parts];
+        continue;
+      }
+      if (node.kind !== 'dir') return { folder: cur, target: path.posix.join(next, ...parts) };
+      cur = next;
+    }
+    return null;
+  }
+
+  private checkDangling(link: string): void {
+    const found = this.firstMissingFolder(link);
+    if (found === null) {
       this.out.add({
         severity: 'fail',
         rule: 'symlink-escape',
@@ -346,28 +381,17 @@ class Audit {
       });
       return;
     }
-    const base = this.fs.realpath(path.posix.dirname(at)) ?? path.posix.dirname(at);
-    const target = path.posix.resolve(base, text);
-    let q = target;
-    let node = this.fs.lstat(q);
-    while (node === null) {
-      const up = path.posix.dirname(q);
-      if (up === q) return;
-      q = up;
-      node = this.fs.lstat(q);
-    }
-    if (node.kind === 'symlink') {
-      this.checkDangling(link, q, hops + 1);
+    for (const q of [found.folder, ...ancestorsOf(found.folder)]) {
+      const node = this.fs.lstat(q);
+      if (!node || !this.reachableWritable(q, node)) continue;
+      this.out.add({
+        severity: 'fail',
+        rule: 'symlink-escape',
+        path: link,
+        detail: `symlink cannot be resolved, and ${this.worker.name} can create its target ${found.target} through ${q}`,
+      });
       return;
     }
-    if (node.kind !== 'dir') return;
-    if (!this.reachableWritable(q, node)) return;
-    this.out.add({
-      severity: 'fail',
-      rule: 'symlink-escape',
-      path: link,
-      detail: `symlink cannot be resolved, and ${this.worker.name} can create its target ${target} through ${q}`,
-    });
   }
 
   private checkPath(): void {
@@ -614,6 +638,12 @@ export function realProbe(): AuditProbe {
       if (r.status === 0) return true;
       if (r.status === 1 && r.stderr.trim() === '') return false;
       throw new Error(`sudo test -w ${p} as ${user} failed: ${r.stderr.trim()}`);
+    },
+    canSearch(user, dir) {
+      const r = spawn('sudo', ['-n', '-u', user, '/usr/bin/test', '-x', dir]);
+      if (r.status === 0) return true;
+      if (r.status === 1 && r.stderr.trim() === '') return false;
+      throw new Error(`sudo test -x ${dir} as ${user} failed: ${r.stderr.trim()}`);
     },
     sudoRights(user) {
       const r = spawn('sudo', ['-n', '-l', '-U', user]);
