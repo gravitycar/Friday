@@ -1,5 +1,5 @@
 import { formatMrRef, parseMrRef } from '../../actions/refs.js';
-import { hasConflict, openMrsByAuthor } from '../../gitlab/queries.js';
+import { hasConflict, mergeStatusSettled, openMrsByAuthor } from '../../gitlab/queries.js';
 import type { MR } from '../../gitlab/types.js';
 import { systemClock } from '../../scheduler/clock.js';
 import type { Clock, Finding, Precheck } from '../../scheduler/types.js';
@@ -29,13 +29,24 @@ export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck
     }
 
     const openRefs = new Set<string>();
+    const unsettled = new Set<string>();
     const candidates: Candidate[] = [];
     const parents = new Map<string, readonly string[]>();
     for (const repo of ctx.repos) {
       ctx.signal.throwIfAborted();
       const mine = await openMrsByAuthor(ctx.gitlab, repo.project, ctx.me.id);
       for (const mr of mine) openRefs.add(formatMrRef({ project: repo.project, iid: mr.iid }));
-      for (const mr of mine.filter(hasConflict)) {
+      for (const mr of mine) {
+        if (mergeStatusSettled(mr)) continue;
+        const ref = formatMrRef({ project: repo.project, iid: mr.iid });
+        unsettled.add(ref);
+        if (hasConflict(mr)) {
+          ctx.log.info(
+            `skipped ${ref}: GitLab is still checking its merge status (${mr.detailed_merge_status}); looking again next cycle`,
+          );
+        }
+      }
+      for (const mr of mine.filter((m) => mergeStatusSettled(m) && hasConflict(m))) {
         const ref = formatMrRef({ project: repo.project, iid: mr.iid });
         candidates.push({ ref, mr });
         parents.set(ref, parentRefs(mr, repo.project, mine));
@@ -73,7 +84,7 @@ export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck
     const scanned = new Set(ctx.repos.map((r) => r.project));
     for (const task of ctx.store.tasks.listOpen('rebases')) {
       if (task.parent_handle !== null || task.status !== 'new') continue;
-      if (busy.has(task.ref) || found.has(task.ref)) continue;
+      if (busy.has(task.ref) || found.has(task.ref) || unsettled.has(task.ref)) continue;
       const parsed = parseMrRef(task.ref);
       if (parsed === null || !scanned.has(parsed.project)) continue;
       const note = openRefs.has(task.ref) ? NO_CONFLICT : MR_GONE;

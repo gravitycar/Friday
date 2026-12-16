@@ -39,7 +39,7 @@ describe('attemptRebases constants', () => {
 describe('attemptRebases when GitLab rebases', () => {
   it('sends one rebase_mr and closes the task done-auto when the head changed', async () => {
     const s = setup([conflicting(5)]);
-    detailSteps(s.state, REF5, [{}, inProgress, { sha: SHA_NEW }]);
+    detailSteps(s.state, REF5, [{}, {}, inProgress, { sha: SHA_NEW }]);
     const sleeper = instantSleep();
     await runRebases(s, sleeper.sleep);
     assert.deepEqual(s.state.rebasePuts, [REF5]);
@@ -53,7 +53,7 @@ describe('attemptRebases when GitLab rebases', () => {
 
   it('records a done row with no run and notes the new head', async () => {
     const s = setup([conflicting(5)]);
-    detailSteps(s.state, REF5, [{}, { sha: SHA_NEW }]);
+    detailSteps(s.state, REF5, [{}, {}, { sha: SHA_NEW }]);
     const { applied } = await runRebases(s);
     const handle = applied.recorded[0]?.task.handle ?? '';
     const task = s.store.tasks.get(handle);
@@ -66,7 +66,7 @@ describe('attemptRebases when GitLab rebases', () => {
 
   it('does not re-attempt the same head on a second cycle', async () => {
     const s = setup([conflicting(5)]);
-    detailSteps(s.state, REF5, [{}, { sha: SHA_NEW }]);
+    detailSteps(s.state, REF5, [{}, {}, { sha: SHA_NEW }]);
     await runRebases(s);
     const second = await runRebases(s);
     assert.equal(second.applied.recorded.length, 0);
@@ -75,10 +75,33 @@ describe('attemptRebases when GitLab rebases', () => {
   });
 });
 
+describe('attemptRebases re-reads the merge request before acting', () => {
+  const cases: [string, Parameters<typeof detailSteps>[2]][] = [
+    ['the head changed', [{ sha: SHA_NEW }]],
+    ['the conflict is gone', [{ has_conflicts: false, status: 'mergeable' }]],
+    ['the status is not settled', [{ status: 'checking' }]],
+    ['merge_status is a recheck', [{ merge_status: 'cannot_be_merged_recheck' }]],
+  ];
+  for (const [name, steps] of cases) {
+    it(`closes done-auto without a rebase or a child when ${name}`, async () => {
+      const s = setup([conflicting(5)]);
+      detailSteps(s.state, REF5, steps);
+      const { applied } = await runRebases(s);
+      const t = s.store.tasks.get(applied.recorded[0]?.task.handle ?? '');
+      assert.equal(t.status, 'done-auto');
+      assert.match(t.notes, /GitLab no longer reports a conflict/);
+      assert.deepEqual(s.state.rebasePuts, []);
+      assert.equal(s.fake.writes().length, 0);
+      assert.equal(s.store.tasks.children(t.handle).length, 0);
+      assert.deepEqual(rowsOf(s.store, t.handle), []);
+    });
+  }
+});
+
 describe('attemptRebases when GitLab cannot rebase', () => {
   it('opens a Bartleby conflict child with the last seen sha and both branches', async () => {
     const s = setup([conflicting(5, { source_branch: 'feat', target_branch: 'main' })]);
-    detailSteps(s.state, REF5, [{}, inProgress, { merge_error: 'Rebase failed: conflict in a.ts' }]);
+    detailSteps(s.state, REF5, [{}, {}, inProgress, { merge_error: 'Rebase failed: conflict in a.ts' }]);
     const { applied } = await runRebases(s);
     const parent = s.store.tasks.get(applied.recorded[0]?.task.handle ?? '');
     assert.equal(parent.status, 'in progress');
@@ -99,14 +122,14 @@ describe('attemptRebases when GitLab cannot rebase', () => {
 
   it('says GitLab gave no reason when merge_error is empty', async () => {
     const s = setup([conflicting(5)]);
-    detailSteps(s.state, REF5, [{}, {}]);
+    detailSteps(s.state, REF5, [{}, {}, {}]);
     const { applied } = await runRebases(s);
     assert.match(s.store.tasks.get(applied.recorded[0]?.task.handle ?? '').notes, /GitLab gave no reason/);
   });
 
   it('judges by the head sha, so a stale merge_error does not block a successful rebase', async () => {
     const s = setup([conflicting(5, { merge_error: 'old failure' })]);
-    detailSteps(s.state, REF5, [{}, { sha: SHA_NEW }]);
+    detailSteps(s.state, REF5, [{}, {}, { sha: SHA_NEW }]);
     const { applied } = await runRebases(s);
     assert.equal(s.store.tasks.get(applied.recorded[0]?.task.handle ?? '').status, 'done-auto');
   });
@@ -148,7 +171,7 @@ describe('attemptRebases escalations', () => {
 
   it('escalates after 20 polls when GitLab is still rebasing', async () => {
     const s = setup([conflicting(5)]);
-    detailSteps(s.state, REF5, [{}, inProgress]);
+    detailSteps(s.state, REF5, [{}, {}, inProgress]);
     const sleeper = instantSleep();
     const { applied } = await runRebases(s, sleeper.sleep);
     const t = s.store.tasks.get(applied.recorded[0]?.task.handle ?? '');
@@ -166,7 +189,7 @@ describe('attemptRebases and stacked merge requests', () => {
 
   it('makes a child wait while its parent is handed to Bartleby', async () => {
     const s = setup(stacked());
-    detailSteps(s.state, `${ION}!1`, [{}, {}]);
+    detailSteps(s.state, `${ION}!1`, [{}, {}, {}]);
     const { applied } = await runRebases(s);
     assert.deepEqual(s.state.rebasePuts, [`${ION}!1`]);
     const b = applied.recorded.find((r) => r.finding.ref === `${ION}!2`)?.task;
@@ -178,8 +201,8 @@ describe('attemptRebases and stacked merge requests', () => {
 
   it('attempts the child in a later wave of the same cycle once the parent closes', async () => {
     const s = setup(stacked());
-    detailSteps(s.state, `${ION}!1`, [{}, { sha: SHA_NEW }]);
-    detailSteps(s.state, `${ION}!2`, [{}, { sha: SHA_NEW }]);
+    detailSteps(s.state, `${ION}!1`, [{}, {}, { sha: SHA_NEW }]);
+    detailSteps(s.state, `${ION}!2`, [{}, {}, { sha: SHA_NEW }]);
     const { applied } = await runRebases(s);
     assert.deepEqual(s.state.rebasePuts, [`${ION}!1`, `${ION}!2`]);
     for (const r of applied.recorded) assert.equal(s.store.tasks.get(r.task.handle).status, 'done-auto');
@@ -189,8 +212,8 @@ describe('attemptRebases and stacked merge requests', () => {
     const s = setup(stacked());
     const A = `${ION}!1`;
     const B = `${ION}!2`;
-    detailSteps(s.state, A, [{}, {}]);
-    detailSteps(s.state, B, [{}, {}]);
+    detailSteps(s.state, A, [{}, {}, {}]);
+    detailSteps(s.state, B, [{}, {}, {}]);
     await runRebases(s);
     assert.deepEqual(s.state.rebasePuts, [A]);
     const parentA = s.store.tasks.openFor('rebases', A);
@@ -214,15 +237,15 @@ describe('attemptRebases and stacked merge requests', () => {
 
   it('attempts a child at once when its parent has no open task', async () => {
     const s = setup([mr(1, { source_branch: 'feat-a' }), conflicting(2, { target_branch: 'feat-a' })]);
-    detailSteps(s.state, `${ION}!2`, [{}, { sha: SHA_NEW }]);
+    detailSteps(s.state, `${ION}!2`, [{}, {}, { sha: SHA_NEW }]);
     await runRebases(s);
     assert.deepEqual(s.state.rebasePuts, [`${ION}!2`]);
   });
 
   it('attempts independent merge requests in the same wave', async () => {
     const s = setup([conflicting(1), conflicting(2)]);
-    detailSteps(s.state, `${ION}!1`, [{}, { sha: SHA_NEW }]);
-    detailSteps(s.state, `${ION}!2`, [{}, { sha: SHA_NEW }]);
+    detailSteps(s.state, `${ION}!1`, [{}, {}, { sha: SHA_NEW }]);
+    detailSteps(s.state, `${ION}!2`, [{}, {}, { sha: SHA_NEW }]);
     const sleeper = instantSleep();
     await runRebases(s, sleeper.sleep);
     assert.deepEqual(s.state.rebasePuts, [`${ION}!1`, `${ION}!2`]);
@@ -236,7 +259,7 @@ describe('attemptRebases and stacked merge requests', () => {
       conflicting(3, { source_branch: 'b3', target_branch: 'b2' }),
       conflicting(4, { source_branch: 'b4', target_branch: 'b3' }),
     ]);
-    for (const n of [1, 2, 3, 4]) detailSteps(s.state, `${ION}!${n}`, [{}, { sha: SHA_NEW }]);
+    for (const n of [1, 2, 3, 4]) detailSteps(s.state, `${ION}!${n}`, [{}, {}, { sha: SHA_NEW }]);
     const { applied } = await runRebases(s);
     assert.deepEqual(s.state.rebasePuts, [`${ION}!1`, `${ION}!2`, `${ION}!3`]);
     const last = applied.recorded.find((r) => r.finding.ref === `${ION}!4`)?.task;
@@ -249,8 +272,8 @@ describe('attemptRebases and stacked merge requests', () => {
 describe('attemptRebases failures', () => {
   it('requeues the task that failed, finishes the others and rethrows the error', async () => {
     const s = setup([conflicting(1), conflicting(2)]);
-    detailSteps(s.state, `${ION}!1`, [{}, { sha: SHA_NEW }]);
-    detailSteps(s.state, `${ION}!2`, [{}, 'throw']);
+    detailSteps(s.state, `${ION}!1`, [{}, {}, { sha: SHA_NEW }]);
+    detailSteps(s.state, `${ION}!2`, [{}, {}, 'throw']);
     let applied;
     await assert.rejects(async () => {
       applied = (await runRebases(s)).applied;
@@ -297,7 +320,7 @@ describe('attemptRebases failures', () => {
   it('requeues started tasks and rethrows when the cycle is aborted during polling', async () => {
     const controller = new AbortController();
     const s = setup([conflicting(5)], 'live', controller.signal);
-    detailSteps(s.state, REF5, [{}, inProgress]);
+    detailSteps(s.state, REF5, [{}, {}, inProgress]);
     const sleeper = instantSleep(() => controller.abort());
     await assert.rejects(runRebases(s, sleeper.sleep), (err: unknown) => err instanceof Error);
     const t = s.store.tasks.openFor('rebases', REF5);
@@ -308,7 +331,7 @@ describe('attemptRebases failures', () => {
   it('retries a task requeued by an abort on the next cycle and then leaves that head alone', async () => {
     const controller = new AbortController();
     const s = setup([conflicting(5)], 'live', controller.signal);
-    detailSteps(s.state, REF5, [{}, {}, { sha: SHA_NEW }]);
+    detailSteps(s.state, REF5, [{}, {}, {}, {}, { sha: SHA_NEW }]);
     const sleeper = instantSleep(() => controller.abort());
     await assert.rejects(runRebases(s, sleeper.sleep));
     assert.equal(s.store.tasks.openFor('rebases', REF5)?.status, 'new');

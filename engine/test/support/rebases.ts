@@ -33,6 +33,7 @@ export interface RebaseMr {
   target_branch?: string;
   has_conflicts?: boolean;
   status?: string;
+  merge_status?: string;
   merge_error?: string | null;
   rebase_in_progress?: boolean;
   state?: string;
@@ -72,6 +73,7 @@ function body(project: string, m: RebaseMr) {
     labels: [],
     has_conflicts: m.has_conflicts ?? false,
     detailed_merge_status: m.status ?? 'mergeable',
+    ...(m.merge_status === undefined ? {} : { merge_status: m.merge_status }),
     updated_at: '2026-12-14T10:00:00Z',
     diff_refs: { base_sha: sha('c'), head_sha: head, start_sha: sha('c') },
     head_pipeline: null,

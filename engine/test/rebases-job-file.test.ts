@@ -80,6 +80,14 @@ describe('the shipped rebases job file', () => {
     assert.ok(!text.includes('{{'));
   });
 
+  it('finishes done-auto with no actions when the branch already contains the target', () => {
+    const text = render();
+    assert.match(text, /merge-base --is-ancestor origin\/master HEAD/);
+    assert.match(text, /nothing needs rebasing/);
+    assert.match(text, /finish with status "done-auto"/);
+    assert.match(text, /request no actions/);
+  });
+
   it('forbids merging, approving and closing', () => {
     assert.match(render(), /Never merge, approve or close a merge request/);
   });

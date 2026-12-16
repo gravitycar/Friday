@@ -1,5 +1,5 @@
 import { parseMrRef } from '../../actions/refs.js';
-import { mrDetail } from '../../gitlab/queries.js';
+import { hasConflict, mergeStatusSettled, mrDetail } from '../../gitlab/queries.js';
 import { promptValues } from '../../runs/prompt.js';
 import type { Clock, PrecheckContext, RecordedFinding } from '../../scheduler/types.js';
 import type { TaskRecord } from '../../store/index.js';
@@ -20,6 +20,8 @@ interface Started {
   polls: number;
   settled: boolean;
 }
+
+const NO_CONFLICT_NOTE = 'GitLab no longer reports a conflict.';
 
 const DRY_RUN_NOTE =
   "Dry-run: Friday did not start GitLab's rebase, so the conflict task shows what Friday would push.";
@@ -69,6 +71,13 @@ export async function attemptRebases(
     const values = promptValues(t);
     const lastSeen = values['last_seen_sha'] ?? '';
     store.handled.mark('rebases', `seen:${t.ref}`, lastSeen);
+    const mrRef = parseMrRef(t.ref);
+    if (mrRef === null) throw new Error(`${t.ref} is not a merge request ref`);
+    const fresh = await mrDetail(ctx.gitlab, mrRef.project, mrRef.iid);
+    if (fresh.state === 'opened' && (fresh.sha !== lastSeen || !mergeStatusSettled(fresh) || !hasConflict(fresh))) {
+      store.tasks.close(t.handle, 'done-auto', { note: NO_CONFLICT_NOTE });
+      return null;
+    }
     const outcome = await ctx.gate.request(
       { task: t.handle, runId: null, origin: 'engine' },
       { action: 'rebase_mr', ref: t.ref },

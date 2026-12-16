@@ -33,7 +33,7 @@ afterEach(restoreRoot);
 describe('conflicts only through the engine', () => {
   it('rebases the conflicting merge request, leaves the behind-only one alone and never merges', async () => {
     const g = rebasesGitLab([mr(1, { status: 'need_rebase' }), conflicting(2)]);
-    detailSteps(g.state, `${ION}!2`, [{}, { rebase_in_progress: true }, { sha: SHA_NEW }]);
+    detailSteps(g.state, `${ION}!2`, [{}, {}, { rebase_in_progress: true }, { sha: SHA_NEW }]);
     const c = rebasesCtx({ fake: g.fake });
     const { applied } = await runRebases(c);
 
@@ -52,8 +52,8 @@ describe('conflicts only through the engine', () => {
 
   it('rebases an approved merge request that conflicts and a draft', async () => {
     const g = rebasesGitLab([conflicting(1, { draft: true }), conflicting(2)]);
-    detailSteps(g.state, `${ION}!1`, [{}, { sha: SHA_NEW }]);
-    detailSteps(g.state, `${ION}!2`, [{}, { sha: SHA_NEW }]);
+    detailSteps(g.state, `${ION}!1`, [{}, {}, { sha: SHA_NEW }]);
+    detailSteps(g.state, `${ION}!2`, [{}, {}, { sha: SHA_NEW }]);
     await runRebases(rebasesCtx({ fake: g.fake }));
     assert.deepEqual(g.state.rebasePuts, [`${ION}!1`, `${ION}!2`]);
   });

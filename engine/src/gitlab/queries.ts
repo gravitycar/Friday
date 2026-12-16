@@ -99,3 +99,11 @@ export function noteAwards(gl: GitLabReader, project: string, iid: number, noteI
 export function hasConflict(mr: Pick<MR, 'has_conflicts' | 'detailed_merge_status'>): boolean {
   return mr.has_conflicts || mr.detailed_merge_status === 'conflict';
 }
+
+const UNSETTLED_DETAILED = new Set(['checking', 'unchecked', 'preparing', 'approvals_syncing']);
+const UNSETTLED_LEGACY = new Set(['checking', 'unchecked', 'cannot_be_merged_recheck']);
+
+export function mergeStatusSettled(mr: Pick<MR, 'detailed_merge_status' | 'merge_status'>): boolean {
+  if (UNSETTLED_DETAILED.has(mr.detailed_merge_status)) return false;
+  return mr.merge_status === undefined || !UNSETTLED_LEGACY.has(mr.merge_status);
+}

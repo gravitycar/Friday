@@ -106,6 +106,38 @@ describe('rebasesPrecheck picks only conflicting merge requests', () => {
   });
 });
 
+describe('rebasesPrecheck and a merge status GitLab has not settled', () => {
+  for (const status of ['checking', 'unchecked', 'preparing', 'approvals_syncing']) {
+    it(`skips a conflict flag while the detailed status is ${status}`, async () => {
+      const r = await scan([mr(5, { has_conflicts: true, status })]);
+      assert.equal(r.result.findings.length, 0);
+    });
+  }
+
+  for (const merge_status of ['checking', 'unchecked', 'cannot_be_merged_recheck']) {
+    it(`skips a conflict flag while merge_status is ${merge_status}`, async () => {
+      const r = await scan([mr(5, { has_conflicts: true, status: 'conflict', merge_status })]);
+      assert.equal(r.result.findings.length, 0);
+    });
+  }
+
+  it('reports the conflict on the next cycle once the status settles, and closes nothing meanwhile', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const t = openTask(c, `${ION}!5`, 'new');
+    const first = await createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx);
+    assert.equal(first.findings.length, 0);
+    assert.equal(c.store.tasks.get(t.handle).status, 'new');
+    assert.equal(c.store.tasks.get(t.handle).closed_at, null);
+    const mrState = g.state.mrs[0];
+    assert.ok(mrState);
+    mrState.status = 'conflict';
+    const second = await createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx);
+    assert.equal(second.findings.length, 1);
+    assert.equal(second.findings[0]?.ref, `${ION}!5`);
+  });
+});
+
 describe('rebasesPrecheck and tasks already open', () => {
   it('skips a merge request whose conflict child is working and does not close it', async () => {
     const r = await scan([conflicting(5)], (c) => {

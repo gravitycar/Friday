@@ -30,6 +30,7 @@ export interface MR {
   labels: string[];
   has_conflicts: boolean;
   detailed_merge_status: string;
+  merge_status?: string;
   updated_at: string;
 }
 
