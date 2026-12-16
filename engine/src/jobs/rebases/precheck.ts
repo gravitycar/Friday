@@ -1,8 +1,8 @@
 import { formatMrRef, parseMrRef } from '../../actions/refs.js';
-import { hasConflict, mergeStatusSettled, openMrsByAuthor } from '../../gitlab/queries.js';
+import { hasConflict, mergeStatusSettled, mrDetail, openMrsByAuthor } from '../../gitlab/queries.js';
 import type { MR } from '../../gitlab/types.js';
 import { systemClock } from '../../scheduler/clock.js';
-import type { Clock, Finding, Precheck } from '../../scheduler/types.js';
+import type { Clock, Finding, Precheck, PrecheckContext } from '../../scheduler/types.js';
 import { attemptRebases } from './attempt.js';
 import { orderByParents, parentRefs } from './order.js';
 
@@ -12,11 +12,27 @@ export interface RebasesDeps {
 
 const MR_GONE = 'The merge request is no longer open.';
 const NO_CONFLICT = 'GitLab no longer reports a conflict on this merge request.';
+export const UNSETTLED_LIMIT_MS = 60 * 60 * 1000;
+const UNSETTLED_PREFIX = 'unsettled:';
+const UNSETTLED_NOTE =
+  'GitLab has reported a conflict on this merge request for over an hour without finishing its merge status check. Open the merge request to nudge GitLab, then look at it; Friday does not rebase on an unconfirmed conflict.';
 const INTERRUPTED = "Friday's earlier rebase attempt was interrupted; it tries again now.";
 
 interface Candidate {
   ref: string;
   mr: MR;
+}
+
+function unsettledSince(value: string | null | undefined, sha: string): number | null {
+  if (value === null || value === undefined) return null;
+  const [markedSha, at] = value.split('|');
+  if (markedSha !== sha || at === undefined) return null;
+  const t = Date.parse(at);
+  return Number.isNaN(t) ? null : t;
+}
+
+function stuckReported(ctx: PrecheckContext, ref: string, sha: string): boolean {
+  return ctx.store.handled.get('rebases', `${UNSETTLED_PREFIX}reported:${ref}`)?.value === sha;
 }
 
 export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck {
@@ -34,17 +50,39 @@ export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck
     const parents = new Map<string, readonly string[]>();
     for (const repo of ctx.repos) {
       ctx.signal.throwIfAborted();
-      const mine = await openMrsByAuthor(ctx.gitlab, repo.project, ctx.me.id);
+      const listed = await openMrsByAuthor(ctx.gitlab, repo.project, ctx.me.id);
+      const mine: MR[] = [];
+      for (const l of listed) {
+        ctx.signal.throwIfAborted();
+        mine.push(mergeStatusSettled(l) ? l : await mrDetail(ctx.gitlab, repo.project, l.iid));
+      }
       for (const mr of mine) openRefs.add(formatMrRef({ project: repo.project, iid: mr.iid }));
       for (const mr of mine) {
-        if (mergeStatusSettled(mr)) continue;
         const ref = formatMrRef({ project: repo.project, iid: mr.iid });
-        unsettled.add(ref);
-        if (hasConflict(mr)) {
-          ctx.log.info(
-            `skipped ${ref}: GitLab is still checking its merge status (${mr.detailed_merge_status}); looking again next cycle`,
-          );
+        const marker = UNSETTLED_PREFIX + ref;
+        if (mergeStatusSettled(mr)) {
+          ctx.store.handled.clear('rebases', marker);
+          continue;
         }
+        unsettled.add(ref);
+        if (!hasConflict(mr)) {
+          ctx.store.handled.clear('rebases', marker);
+          continue;
+        }
+        const first = unsettledSince(ctx.store.handled.get('rebases', marker)?.value, mr.sha);
+        if (first === null) {
+          ctx.store.handled.mark('rebases', marker, `${mr.sha}|${ctx.now.toISOString()}`);
+        } else if (ctx.now.getTime() - first >= UNSETTLED_LIMIT_MS) {
+          if (ctx.store.tasks.openFor('rebases', ref) === undefined && !stuckReported(ctx, ref, mr.sha)) {
+            const t = ctx.store.tasks.create({ job: 'rebases', ref, subject: mr.title, created_by: 'job' });
+            ctx.store.tasks.escalate(t.handle, UNSETTLED_NOTE);
+            ctx.store.handled.mark('rebases', `${UNSETTLED_PREFIX}reported:${ref}`, mr.sha);
+          }
+          continue;
+        }
+        ctx.log.info(
+          `skipped ${ref}: GitLab is still checking its merge status (${mr.detailed_merge_status}); looking again next cycle`,
+        );
       }
       for (const mr of mine.filter((m) => mergeStatusSettled(m) && hasConflict(m))) {
         const ref = formatMrRef({ project: repo.project, iid: mr.iid });

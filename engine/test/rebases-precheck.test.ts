@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { createRebasesPrecheck } from '../src/jobs/rebases/precheck.js';
+import { UNSETTLED_LIMIT_MS, createRebasesPrecheck } from '../src/jobs/rebases/precheck.js';
 import { jobDefinition } from '../src/jobs/registry.js';
 import { promptValues } from '../src/runs/prompt.js';
 import {
@@ -9,6 +9,7 @@ import {
   SHA_NEW,
   SHA_OLD,
   conflicting,
+  detailSteps,
   instantSleep,
   mr,
   rebasesCtx,
@@ -135,6 +136,64 @@ describe('rebasesPrecheck and a merge status GitLab has not settled', () => {
     const second = await createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx);
     assert.equal(second.findings.length, 1);
     assert.equal(second.findings[0]?.ref, `${ION}!5`);
+  });
+});
+
+describe('rebasesPrecheck re-fetches an unsettled merge request', () => {
+  const detailGets = (r: { fake: { calls: { path: string }[] } }) =>
+    r.fake.calls.filter((c) => /merge_requests\/5$/.test(c.path)).length;
+
+  it('fetches it once and acts on a settled conflict the detail shows', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'unchecked' })]);
+    detailSteps(g.state, `${ION}!5`, [{ status: 'conflict' }]);
+    const c = rebasesCtx({ fake: g.fake });
+    const result = await createRebasesPrecheck({ sleep: instantSleep().sleep })(c.ctx);
+    assert.equal(result.findings.length, 1);
+    assert.equal(detailGets(g), 1);
+  });
+
+  it('fetches nothing for a settled merge request', async () => {
+    const r = await scan([conflicting(5)]);
+    assert.equal(detailGets(r), 0);
+  });
+
+  it('keeps waiting under an hour and raises one needs-feedback task after it', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const run = (ms: number) =>
+      createRebasesPrecheck({ sleep: instantSleep().sleep })({
+        ...c.ctx,
+        now: new Date(c.ctx.now.getTime() + ms),
+      });
+    assert.equal((await run(0)).findings.length, 0);
+    assert.equal((await run(UNSETTLED_LIMIT_MS - 1000)).findings.length, 0);
+    assert.equal(c.store.tasks.openFor('rebases', `${ION}!5`), undefined);
+    await run(UNSETTLED_LIMIT_MS);
+    const t = c.store.tasks.openFor('rebases', `${ION}!5`);
+    assert.equal(t?.status, 'needs feedback');
+    assert.match(t?.notes ?? '', /without finishing its merge status check/);
+    await run(UNSETTLED_LIMIT_MS + 60_000);
+    assert.equal(c.store.tasks.listOpen('rebases').length, 1);
+  });
+
+  it('restarts the clock once the status settles', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const run = (ms: number) =>
+      createRebasesPrecheck({ sleep: instantSleep().sleep })({
+        ...c.ctx,
+        now: new Date(c.ctx.now.getTime() + ms),
+      });
+    await run(0);
+    const m = g.state.mrs[0];
+    assert.ok(m);
+    m.status = 'mergeable';
+    m.has_conflicts = false;
+    await run(1000);
+    m.status = 'checking';
+    m.has_conflicts = true;
+    await run(UNSETTLED_LIMIT_MS + 2000);
+    assert.equal(c.store.tasks.openFor('rebases', `${ION}!5`), undefined);
   });
 });
 

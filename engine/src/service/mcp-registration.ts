@@ -3,7 +3,7 @@ import type { ServiceDeps } from './install.js';
 export const MCP_SERVER_NAME = 'friday';
 
 const NOT_REGISTERED_RE = new RegExp(
-  `no mcp server (?:named ["']?${MCP_SERVER_NAME}["']?|found (?:with name|named)[: ]+["']?${MCP_SERVER_NAME}["']?)`,
+  `no mcp server (?:named ["']?${MCP_SERVER_NAME}["']?|found (?:with name|named)[: ]+["']?${MCP_SERVER_NAME}["']?)(?![\\w-])`,
   'i',
 );
 

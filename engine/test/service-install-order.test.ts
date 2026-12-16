@@ -378,6 +378,7 @@ describe('taking over the command name', () => {
       'claude: command not found',
       'Error: not found',
       'No MCP server named "other" in user scope',
+      'No MCP server named "friday-old" in user scope',
       'boom',
     ]) {
       it(`still fails on ${JSON.stringify(text)}`, async () => {

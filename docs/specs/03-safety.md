@@ -30,6 +30,8 @@ Accepted risk: an agent can send code it reads to the internet, because builds n
   - Allows `Read`, `Grep`, and `Glob` inside the task's worktree, read-only git commands (`log`, `show`, `diff`, `blame`, `status`), the `Skill` and `Agent` tools, and the Friday MCP tools.
   - Denies `Edit`, `Write`, every interpreter and package tool, `curl`, `wget`, `glab`, `gh`, `ssh`, `security`, and `git push`.
   - Denies reads of `~/.ssh/**`, `~/.config/glab-cli/**`, `~/.claude.json`, `~/.friday/**`, `~/Library/Application Support/Friday/**`, and `~/Library/Keychains/**`.
+  - Also denies Claude Code's built-in read-only Bash commands (`ls`, `cat`, `echo`, `pwd`, `head`, `tail`, `grep`, `find`, `wc`, `which`, `diff`, `stat`, `du`, `cd`, and read-only `git` except the subcommands allowed above), which Claude Code would otherwise auto-allow (A-6).
+  - Every run's settings (both profiles) set `crossSessionInbound` to `"refuse"` and deny `SendMessage` and `ListAgents`, so a run can neither receive nor send cross-session messages (A-6).
 - **FR-6**: The `bartleby-builder` profile, for runs as `quickwin`:
   - Allows `Read`, `Grep`, `Glob`, `Edit`, and `Write` inside the task's clone. Allows `yarn`, `npm`, `npx`, `node`, `go`, `make`, `cd`, `ls`, `cat`, and the Ion resync script. Allows local git: `status`, `diff`, `log`, `show`, `add`, `commit`, `checkout`, `switch`, `rebase`, `merge`, `fetch`, and `bundle`.
   - Denies `git push`, `curl`, `wget`, `sudo`, `ssh`, and any edit under `.claude/**` in the clone or under `~/.claude*`.
@@ -106,3 +108,4 @@ None.
 |---------|------|--------|---------|
 | 0.1.0 | 2026-12-13 | Mike Andersen | Initial draft |
 | 0.1.1 | 2026-12-16 | Mike Andersen | FR-6: `bartleby-builder` also allows `npm` (D-42) |
+| 0.1.2 | 2026-12-16 | Mike Andersen | FR-5: records the denied built-in read-only commands, the `SendMessage` and `ListAgents` denies, and `crossSessionInbound: "refuse"` (A-6) |

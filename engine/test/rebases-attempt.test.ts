@@ -79,8 +79,6 @@ describe('attemptRebases re-reads the merge request before acting', () => {
   const cases: [string, Parameters<typeof detailSteps>[2]][] = [
     ['the head changed', [{ sha: SHA_NEW }]],
     ['the conflict is gone', [{ has_conflicts: false, status: 'mergeable' }]],
-    ['the status is not settled', [{ status: 'checking' }]],
-    ['merge_status is a recheck', [{ merge_status: 'cannot_be_merged_recheck' }]],
   ];
   for (const [name, steps] of cases) {
     it(`closes done-auto without a rebase or a child when ${name}`, async () => {
@@ -96,6 +94,44 @@ describe('attemptRebases re-reads the merge request before acting', () => {
       assert.deepEqual(rowsOf(s.store, t.handle), []);
     });
   }
+});
+
+describe('attemptRebases when GitLab is still checking the merge status', () => {
+  for (const status of ['checking', 'unchecked']) {
+    it(`requeues the task, rebases nothing, and acts next cycle once the conflict settles (${status})`, async () => {
+      const s = setup([conflicting(5)]);
+      detailSteps(s.state, REF5, [{ status }]);
+      const first = await runRebases(s);
+      const t = s.store.tasks.get(first.applied.recorded[0]?.task.handle ?? '');
+      assert.equal(t.status, 'new');
+      assert.equal(t.closed_at, null);
+      assert.match(t.notes, /still checking the merge status; trying again next cycle/);
+      assert.deepEqual(s.state.rebasePuts, []);
+      detailSteps(s.state, REF5, []);
+      const second = await runRebases(s);
+      assert.equal(second.applied.recorded.length, 1);
+      assert.deepEqual(s.state.rebasePuts, [REF5]);
+    });
+  }
+
+  it('keeps a stacked child whose status GitLab reset after the parent rebased', async () => {
+    const A = `${ION}!1`;
+    const B = `${ION}!2`;
+    const s = setup([
+      conflicting(1, { source_branch: 'feat-a' }),
+      conflicting(2, { source_branch: 'feat-b', target_branch: 'feat-a' }),
+    ]);
+    detailSteps(s.state, A, [{}, {}, { sha: SHA_NEW }]);
+    detailSteps(s.state, B, [{ status: 'unchecked' }]);
+    await runRebases(s);
+    assert.deepEqual(s.state.rebasePuts, [A]);
+    const child = s.store.tasks.openFor('rebases', B);
+    assert.equal(child?.status, 'new');
+    detailSteps(s.state, B, []);
+    await runRebases(s);
+    assert.deepEqual(s.state.rebasePuts, [A, B]);
+    assert.equal(s.store.tasks.children(s.store.tasks.openFor('rebases', B)?.handle ?? '').length, 1);
+  });
 });
 
 describe('attemptRebases when GitLab cannot rebase', () => {
