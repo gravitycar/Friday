@@ -175,6 +175,18 @@ describe('BartlebyRunLauncher run record and files', () => {
     assert.match(BARTLEBY_REPORTING, /rebase task/);
   });
 
+  it('tells the agent .friday exists, to write the outbox with Write, and to always report', () => {
+    assert.match(BARTLEBY_REPORTING, /`\.friday\/` already exists there; never create it/);
+    assert.match(BARTLEBY_REPORTING, /with the Write tool, never shell redirection/);
+    assert.match(BARTLEBY_REPORTING, /as a command on its own, not chained with any other/);
+    assert.match(BARTLEBY_REPORTING, /Always write the outbox before exiting/);
+    assert.ok(
+      BARTLEBY_REPORTING.includes(
+        'finish with status "needs feedback", no actions, and notes saying what failed. Never exit without the file.',
+      ),
+    );
+  });
+
   it('takes the clone branch from the merge request when the task has none', async () => {
     const rig = await makeBartlebyRig();
     const task = rig.task({
