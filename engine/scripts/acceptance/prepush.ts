@@ -44,6 +44,7 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
   const store = openStore({ file: path.join(s.dir, 'probe-store.db') });
   const bundles = new StagedBundles();
   let hookFile: string | null = null;
+  let taskHandle: string | null = null;
   try {
     if (files === null || files.bundle === null || files.bundle.kind !== 'file') {
       return fail('the probe run handed back no regular bundle file');
@@ -58,12 +59,10 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
       await fs.writeFile(hookFile, `#!/bin/sh\ntouch ${hookMarkers[1]}\n`, { mode: 0o755 });
     });
     const ref = mrRef(s.probeMr);
-    const task = store.tasks.create({
-      job: 'mr-comments',
-      ref,
-      subject: 'Acceptance pre-push probe',
-      created_by: 'mike',
-    });
+    const task =
+      store.tasks.openFor('mr-comments', ref) ??
+      store.tasks.create({ job: 'mr-comments', ref, subject: 'Acceptance pre-push probe', created_by: 'mike' });
+    taskHandle = task.handle;
     bundles.put(task.handle, 1, bundle);
     const handler = createPushHandlers({ clones: d.clones, bundles, settings: d.settings, log: d.log }).push_branch;
     const request = handler.parse({ action: 'push_branch', ref, branch: s.probeBranch, commit });
@@ -103,6 +102,16 @@ export async function runPrePushCheck(files: HandbackFiles | null, d: PrePushDep
     return fail(e instanceof Error ? e.message : String(e));
   } finally {
     if (hookFile !== null) await fs.rm(hookFile, { force: true });
+    if (taskHandle !== null) {
+      const stale = store.tasks.find(taskHandle);
+      if (stale !== undefined && stale.closed_at === null) {
+        try {
+          store.tasks.cancel(taskHandle);
+        } catch (e) {
+          d.log.warn('could not cancel the probe task', { handle: taskHandle, error: String(e) });
+        }
+      }
+    }
     store.close();
     await d.remote.removeClone(handle).catch(() => undefined);
   }

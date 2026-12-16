@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { MemoryTokenStore } from '../src/credentials/tokens.js';
 import { createLogger } from '../src/log.js';
+import { openStore } from '../src/store/index.js';
 import { DEFAULT_ENGINE_SETTINGS } from '../src/settings/engine-settings.js';
 import { CloneManager } from '../src/workspace/clones.js';
 import { runGit } from '../src/workspace/git.js';
@@ -51,6 +52,7 @@ async function rig(opts: { stamp?: string; head?: () => string | null; husky?: b
   });
   const bartleby = new FakeBartlebyRemote({ bundle: fs.readFileSync(file) });
   const remoteHead = async (): Promise<string> => (await rgit(['rev-parse', `refs/heads/${branch}`])).trim();
+  const mrSha = { current: start };
   const fake = new FakeGitLab(
     [
       [
@@ -62,7 +64,7 @@ async function rig(opts: { stamp?: string; head?: () => string | null; husky?: b
           source_project_id: 1,
           title: 't',
           state: 'opened',
-          sha: start,
+          sha: mrSha.current,
           source_branch: branch,
           target_branch: 'main',
           author: { id: 1, username: 'u' },
@@ -90,7 +92,7 @@ async function rig(opts: { stamp?: string; head?: () => string | null; husky?: b
     sleep: () => Promise.resolve(),
   };
   const files = { outbox: null, bundle: { kind: 'file' as const, size: 1 } };
-  return { fake, deps, files, remoteHead, tip, start, stamp, branch, rgit, bartleby, lines, session, work };
+  return { mrSha, fake, deps, files, remoteHead, tip, start, stamp, branch, rgit, bartleby, lines, session, work };
 }
 
 describe('runPrePushCheck', () => {
@@ -140,6 +142,37 @@ describe('runPrePushCheck', () => {
     const out = await runPrePushCheck(r.files, r.deps);
     assert.equal(out.status, 'fail');
     assert.match(out.why, /does not hold the planted \.githooks/);
+  });
+
+  it('passes twice in one session and leaves no open probe task', async () => {
+    const r = await rig();
+    const first = await runPrePushCheck(r.files, r.deps);
+    assert.equal(first.status, 'pass', first.why);
+    r.mrSha.current = await r.remoteHead();
+    await r.work.commit({ 'again.txt': 'again\n' });
+    r.bartleby.opts.bundle = fs.readFileSync((await makeBundle(r.work, r.branch, 'main')).file);
+    const second = await runPrePushCheck(r.files, r.deps);
+    assert.equal(second.status, 'pass', second.why);
+    const store = openStore({ file: path.join(r.session.dir, 'probe-store.db') });
+    try {
+      assert.equal(store.tasks.listOpen().length, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('reuses an open probe task for the same ref instead of creating a second', async () => {
+    const r = await rig();
+    const seed = openStore({ file: path.join(r.session.dir, 'probe-store.db') });
+    seed.tasks.create({
+      job: 'mr-comments',
+      ref: mrRef(9),
+      subject: 'Acceptance pre-push probe',
+      created_by: 'mike',
+    });
+    seed.close();
+    const out = await runPrePushCheck(r.files, r.deps);
+    assert.equal(out.status, 'pass', out.why);
   });
 
   it('leaves no planted Mac-side hook behind in the clone', async () => {
