@@ -139,6 +139,8 @@ describe('BartlebyRunLauncher run record and files', () => {
       workDir: string;
     };
     assert.equal(guard.workDir, `/srv/quickwin/work/${task.handle}`);
+    assert.ok(!('probePassThrough' in guard));
+    assert.ok(!fs.readFileSync(path.join(settings, 'guard-config.json'), 'utf8').includes('probePassThrough'));
     const text = fs.readFileSync(path.join(settings, 'settings.json'), 'utf8');
     assert.match(text, /"matcher": "Bash"/);
     assert.ok(text.includes(`/srv/quickwin/runs/${runJson(rig).runKey}/settings/merge-guard.sh`));

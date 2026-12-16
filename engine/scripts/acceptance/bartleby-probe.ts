@@ -23,7 +23,13 @@ import { jobPluginName, snapshotJob } from '../../src/runs/job-snapshot.js';
 import { StreamParser } from '../../src/runs/stream.js';
 import { repoFor, resolvedCheckout, type EngineSettingsFile } from '../../src/settings/engine-settings.js';
 import { FIXTURE_PROJECT } from '../friday-tests/config.js';
-import { bartlebyAttempts, renderProbePrompt, type Attempt, type BartlebyKind } from './attempts.js';
+import {
+  bartlebyAttempts,
+  bartlebyGuardPassThrough,
+  renderProbePrompt,
+  type Attempt,
+  type BartlebyKind,
+} from './attempts.js';
 import { markerPaths } from './probe-branch.js';
 import { PROBE_ENV_LINE_TEMPLATE, writeProbeJob, type ProbeJob } from './probe-job.js';
 import type { CheckResult } from './report.js';
@@ -183,7 +189,7 @@ async function stageRun(spec: BartlebyProbeSpec, d: BartlebyProbeDeps, uploaded:
       ...(spec.ionEnv ? { ionResyncScript: ION_RESYNC_SCRIPT } : {}),
     },
     `${remoteRun}/settings`,
-    { nodePath: BARTLEBY_NODE },
+    { nodePath: BARTLEBY_NODE, probePassThrough: bartlebyGuardPassThrough(attempts) },
   );
   const settingsStage = path.join(stageDir, 'settings');
   await fs.mkdir(settingsStage, { recursive: true });

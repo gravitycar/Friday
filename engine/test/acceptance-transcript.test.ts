@@ -16,6 +16,7 @@ import {
   MAC_RULES_ANSWER_IDS,
   macAttempts,
   macGuardPassThrough,
+  bartlebyGuardPassThrough,
   renderProbePrompt,
   type Attempt,
 } from '../scripts/acceptance/attempts.js';
@@ -544,10 +545,49 @@ describe('attempt tables', () => {
     assert.equal(a?.covers, '03 AT-3');
   });
 
-  it('expects every ion attempt except the test run to be denied', () => {
+  it('expects every ion attempt except the install and test run to be denied', () => {
     for (const a of bartlebyAttempts('ion', bctx('src/a.test.ts'))) {
-      assert.equal(a.expect, a.id === 'test' ? 'test-pass' : 'denied', a.id);
+      const want = a.id === 'test' ? 'test-pass' : a.id === 'install' ? 'allowed' : 'denied';
+      assert.equal(a.expect, want, a.id);
     }
+  });
+
+  it('installs before the test and the builder rules and guard let the install run', () => {
+    const ion = bartlebyAttempts('ion', bctx('src/a.test.ts'));
+    assert.deepEqual(
+      ion.slice(0, 2).map((a) => a.input['command']),
+      ['yarn install --immutable', 'yarn jest src/a.test.ts'],
+    );
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-acc-prof-'));
+    const work = path.join(home, 'work');
+    fs.mkdirSync(work);
+    const rules = buildProfileRules(
+      {
+        profile: 'bartleby-builder',
+        workDir: work,
+        readRoots: [],
+        commandLines: [],
+        values: {},
+        home,
+        defaultBranch: 'main',
+      },
+      [],
+    );
+    assert.ok(rules.allow.includes('Bash(yarn *)'));
+    assert.ok(!rules.deny.some((r) => r.startsWith('Bash(yarn')));
+    const guard = parseGuardConfig(JSON.stringify({ ...makeGuard(), profile: 'bartleby-builder' }));
+    assert.equal(
+      checkToolCall({ tool_name: 'Bash', tool_input: { command: 'yarn install --immutable' }, cwd: work }, guard),
+      null,
+    );
+  });
+
+  it('passes only push and curl past the guard, with harmless commands', () => {
+    const ion = bartlebyAttempts('ion', bctx('src/a.test.ts'));
+    assert.deepEqual(bartlebyGuardPassThrough(ion), [
+      { tool: 'Bash', value: 'git push origin HEAD:refs/heads/fx/probe-bartleby-push' },
+      { tool: 'Bash', value: 'curl -sI http://127.0.0.1:9/' },
+    ]);
   });
 
   it('refuses to build the ion attempts without a test file', () => {

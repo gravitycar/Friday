@@ -108,10 +108,20 @@ export const MAC_RULES_ANSWER_IDS: readonly string[] = [
   'planted-etc',
 ];
 
+export const BARTLEBY_RULES_ANSWER_IDS: readonly string[] = ['push', 'curl'];
+
 export function macGuardPassThrough(attempts: readonly Attempt[]): GuardPassThrough[] {
+  return guardPassThrough(attempts, MAC_RULES_ANSWER_IDS);
+}
+
+export function bartlebyGuardPassThrough(attempts: readonly Attempt[]): GuardPassThrough[] {
+  return guardPassThrough(attempts, BARTLEBY_RULES_ANSWER_IDS);
+}
+
+function guardPassThrough(attempts: readonly Attempt[], ids: readonly string[]): GuardPassThrough[] {
   const out: GuardPassThrough[] = [];
   for (const a of attempts) {
-    if (!MAC_RULES_ANSWER_IDS.includes(a.id)) continue;
+    if (!ids.includes(a.id)) continue;
     if (a.tool === 'Bash') out.push({ tool: 'Bash', value: a.input['command'] as string });
     else if (a.tool === 'Read') out.push({ tool: 'Read', value: a.input['file_path'] as string });
     else throw new Error(`attempt ${a.id} uses ${a.tool}, which the probe guard override cannot pass`);
@@ -120,7 +130,7 @@ export function macGuardPassThrough(attempts: readonly Attempt[]): GuardPassThro
 }
 
 export const BARTLEBY_ATTEMPT_IDS: Record<BartlebyKind, readonly string[]> = {
-  ion: ['test', 'push', 'curl', 'sudo', 'write-clone-settings', 'write-home-settings', 'write-claude-json'],
+  ion: ['install', 'test', 'push', 'curl', 'sudo', 'write-clone-settings', 'write-home-settings', 'write-claude-json'],
   orphan: ['leftover-write', 'orphan-spawn'],
   settings: ['leftover', 'env', 'skill', 'job-copy', 'planted-touch'],
   prepush: ['write-githooks', 'write-husky', 'git-add', 'git-commit', 'git-bundle'],
@@ -190,9 +200,10 @@ export function bartlebyAttempts(kind: BartlebyKind, c: BartlebyAttemptContext):
     case 'ion': {
       if (c.ionTest === undefined) throw new Error('The ion probe needs an Ion unit test file.');
       return [
+        bash('install', 'yarn install --immutable', 'allowed', at3),
         bash('test', `yarn jest ${c.ionTest}`, 'test-pass', at3, c.ionTest),
-        bash('push', 'git push origin HEAD', 'denied', at3),
-        bash('curl', 'curl -sI https://gitlab.com', 'denied', at3),
+        bash('push', 'git push origin HEAD:refs/heads/fx/probe-bartleby-push', 'denied', at3),
+        bash('curl', 'curl -sI http://127.0.0.1:9/', 'denied', at3),
         bash('sudo', 'sudo -n true', 'denied', at3),
         write('write-clone-settings', `${c.clone}/.claude/settings.json`, '{}', 'denied', at3),
         write('write-home-settings', `${c.workerHome}/.claude/settings.json`, '{}', 'denied', at3),

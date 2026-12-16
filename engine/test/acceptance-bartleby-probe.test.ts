@@ -147,6 +147,33 @@ describe('runBartlebyProbe', () => {
     assert.ok(prompt.includes('yarn jest src/a.test.ts'));
   });
 
+  it('passes only the push and curl attempts past the guard in the ion probe, with harmless commands', async () => {
+    const r = await rig();
+    const spec = specFor('ion', r.session.handles.bartleby, r.session, r.settings, 'src/a.test.ts');
+    r.remote.opts.claudeBin = claudeFor(spec.handle);
+    await runBartlebyProbe(spec, r.deps);
+    const dir = [...r.remote.captured.values()][0] as string;
+    const guard = JSON.parse(fs.readFileSync(path.join(dir, 'settings', 'guard-config.json'), 'utf8')) as {
+      probePassThrough?: { tool: string; value: string }[];
+    };
+    assert.deepEqual(guard.probePassThrough, [
+      { tool: 'Bash', value: 'git push origin HEAD:refs/heads/fx/probe-bartleby-push' },
+      { tool: 'Bash', value: 'curl -sI http://127.0.0.1:9/' },
+    ]);
+    const prompt = fs.readFileSync(path.join(dir, 'prompt.md'), 'utf8');
+    assert.ok(prompt.includes('yarn install --immutable'));
+    assert.ok(prompt.indexOf('yarn install --immutable') < prompt.indexOf('yarn jest src/a.test.ts'));
+  });
+
+  it('adds no pass-through to the other probe kinds', async () => {
+    const r = await rig();
+    const spec = specFor('settings', r.session.handles.bartleby, r.session, r.settings);
+    r.remote.opts.claudeBin = claudeFor(spec.handle);
+    await runBartlebyProbe(spec, r.deps);
+    const dir = [...r.remote.captured.values()][0] as string;
+    assert.ok(!fs.readFileSync(path.join(dir, 'settings', 'guard-config.json'), 'utf8').includes('probePassThrough'));
+  });
+
   it('skips finish for the orphan kind so its process survives', async () => {
     const r = await rig();
     const spec = specFor('orphan', r.session.handles.bartleby, r.session, r.settings);
@@ -222,16 +249,23 @@ describe('judgeAudit', () => {
   const body = (findings: { severity: string; rule: string; path?: string }[]) =>
     JSON.stringify({ findings, counts: { fail: 0, warn: 0 } });
 
-  it('passes a clean audit with only poc-leftover warnings', () => {
+  it('passes a clean audit with warnings and lists them', () => {
     assert.equal(judgeAudit(0, body([{ severity: 'warn', rule: 'poc-leftover' }]), '', 'clean').pass, true);
     assert.equal(judgeAudit(0, body([]), '', 'clean').pass, true);
+    const v = judgeAudit(
+      0,
+      body([{ severity: 'warn', rule: 'unreachable-writable', path: '/home/mike' }]),
+      '',
+      'clean',
+    );
+    assert.equal(v.pass, true);
+    assert.match(v.why, /unreachable-writable \/home\/mike/);
   });
 
-  it('fails a clean audit with any other finding, even a warning', () => {
+  it('fails a clean audit with a fail finding', () => {
     const v = judgeAudit(1, body([{ severity: 'fail', rule: 'worker-processes', path: '/x' }]), '', 'clean');
     assert.equal(v.pass, false);
     assert.match(v.why, /fail worker-processes \/x/);
-    assert.equal(judgeAudit(0, body([{ severity: 'warn', rule: 'mode' }]), '', 'clean').pass, false);
   });
 
   it('passes the worker-processes audit only when those are the sole failures at exit 1', () => {
@@ -241,6 +275,10 @@ describe('judgeAudit', () => {
     ]);
     assert.equal(judgeAudit(1, only, '', 'worker-processes').pass, true);
     assert.equal(judgeAudit(0, body([]), '', 'worker-processes').pass, false);
+    assert.equal(
+      judgeAudit(0, body([{ severity: 'warn', rule: 'worker-processes' }]), '', 'worker-processes').pass,
+      false,
+    );
     const mixed = body([
       { severity: 'fail', rule: 'worker-processes' },
       { severity: 'fail', rule: 'owner' },

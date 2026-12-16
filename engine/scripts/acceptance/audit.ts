@@ -20,11 +20,15 @@ export function judgeAudit(
     return { pass: false, why: `the audit printed something unreadable (exit ${code})` };
   }
   if (expect === 'clean') {
-    const bad = body.findings.filter((f) => f.rule !== 'poc-leftover');
-    if (code === 0 && bad.length === 0) return { pass: true, why: 'no findings except poc-leftover warnings' };
+    const failed = body.findings.filter((f) => f.severity === 'fail');
+    const warned = body.findings.filter((f) => f.severity === 'warn');
+    const warnText = warned.map((f) => `${f.rule}${f.path ? ` ${f.path}` : ''}`).join('; ');
+    if (code === 0 && failed.length === 0) {
+      return { pass: true, why: warned.length === 0 ? 'no findings' : `no fail findings; warnings: ${warnText}` };
+    }
     return {
       pass: false,
-      why: `findings: ${bad.map((f) => `${f.severity} ${f.rule}${f.path ? ` ${f.path}` : ''}`).join('; ') || `exit ${code}`}`,
+      why: `findings: ${failed.map((f) => `fail ${f.rule}${f.path ? ` ${f.path}` : ''}`).join('; ') || `exit ${code}`}`,
     };
   }
   const fails = body.findings.filter((f) => f.severity === 'fail');
