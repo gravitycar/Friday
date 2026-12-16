@@ -131,7 +131,7 @@ export function buildProfileRules(given: RunPermissionInput, exactLines: readonl
   const input = resolveProfilePaths(given);
   const exactRules = exactLines.map((l) => `Bash(${l})`);
   if (input.profile === 'mac-reader') {
-    const firstTokens = new Set(exactLines.map((l) => l.split(' ')[0] as string));
+    const firstTokens = new Set(exactLines.map((l) => path.basename(l.split(' ')[0] as string)));
     const allow = [
       `Read(${absoluteRule(input.workDir)})`,
       ...input.readRoots.map((r) => `Read(${absoluteRule(r)})`),

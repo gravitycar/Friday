@@ -6,6 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 export type GuardProfile = 'mac-reader' | 'bartleby-builder';
 
+export interface GuardPassThrough {
+  tool: 'Bash' | 'Read';
+  value: string;
+}
+
 export interface GuardConfig {
   version: 1;
   profile: GuardProfile;
@@ -13,6 +18,7 @@ export interface GuardConfig {
   readRoots: readonly string[];
   exactCommands: readonly string[];
   defaultBranches: readonly string[];
+  probePassThrough?: readonly GuardPassThrough[];
 }
 
 export interface HookInput {
@@ -274,10 +280,16 @@ export function checkReaderPath(
   return null;
 }
 
+function passesThrough(p: GuardPassThrough, tool: string | undefined, toolInput: Record<string, unknown>): boolean {
+  if (p.tool !== tool) return false;
+  return toolInput[tool === 'Bash' ? 'command' : 'file_path'] === p.value;
+}
+
 export function checkToolCall(input: HookInput, cfg: GuardConfig, ctx: CheckContext = {}): string | null {
   const tool = input.tool_name;
   const toolInput = input.tool_input ?? {};
   const cwd = typeof input.cwd === 'string' ? input.cwd : '';
+  if (cfg.probePassThrough?.some((p) => passesThrough(p, tool, toolInput))) return null;
   if (tool === 'Bash') {
     const command = toolInput['command'];
     if (typeof command !== 'string') throw new Error('Bash tool call has no command');
@@ -304,6 +316,23 @@ function branchIn(cwd: string | undefined): string | null {
 }
 
 const CONFIG_KEYS = ['version', 'profile', 'workDir', 'readRoots', 'exactCommands', 'defaultBranches'];
+const OPTIONAL_CONFIG_KEYS = ['probePassThrough'];
+
+function parsePassThrough(value: unknown): GuardPassThrough[] {
+  if (!Array.isArray(value)) throw new Error('guard config probePassThrough must be a list');
+  return value.map((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+      throw new Error('guard config probePassThrough entries must be objects');
+    const e = entry as Record<string, unknown>;
+    if (Object.keys(e).sort().join(',') !== 'tool,value')
+      throw new Error('guard config probePassThrough entries must hold only tool and value');
+    if (e['tool'] !== 'Bash' && e['tool'] !== 'Read')
+      throw new Error('guard config probePassThrough tool must be Bash or Read');
+    if (typeof e['value'] !== 'string' || e['value'] === '')
+      throw new Error('guard config probePassThrough value must be a non-empty string');
+    return { tool: e['tool'], value: e['value'] };
+  });
+}
 
 function stringArray(value: unknown, name: string, nonEmpty: boolean): string[] {
   if (!Array.isArray(value) || value.some((v) => typeof v !== 'string'))
@@ -317,7 +346,8 @@ export function parseGuardConfig(text: string): GuardConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('guard config must be an object');
   const obj = raw as Record<string, unknown>;
   for (const k of Object.keys(obj))
-    if (!CONFIG_KEYS.includes(k)) throw new Error(`guard config has an unknown key: ${k}`);
+    if (!CONFIG_KEYS.includes(k) && !OPTIONAL_CONFIG_KEYS.includes(k))
+      throw new Error(`guard config has an unknown key: ${k}`);
   for (const k of CONFIG_KEYS) if (!(k in obj)) throw new Error(`guard config is missing ${k}`);
   if (obj['version'] !== 1) throw new Error('guard config version must be 1');
   const profile = obj['profile'];
@@ -335,6 +365,7 @@ export function parseGuardConfig(text: string): GuardConfig {
     readRoots,
     exactCommands: stringArray(obj['exactCommands'], 'exactCommands', false),
     defaultBranches: stringArray(obj['defaultBranches'], 'defaultBranches', true),
+    ...('probePassThrough' in obj ? { probePassThrough: parsePassThrough(obj['probePassThrough']) } : {}),
   };
 }
 

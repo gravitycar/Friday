@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import type { GuardConfig } from '../guard/merge-guard.js';
+import type { GuardConfig, GuardPassThrough } from '../guard/merge-guard.js';
 import { expandCommandLines, SAFE_TOKEN } from './command-lines.js';
 import { GuardSourceMissingError, RunSettingsInputError, RunSettingsInvalidError } from './errors.js';
 import { buildProfileRules, resolveProfilePaths, type PermissionRules, type RunPermissionInput } from './profiles.js';
@@ -11,6 +11,7 @@ import { buildProfileRules, resolveProfilePaths, type PermissionRules, type RunP
 export interface RunFileOptions {
   nodePath?: string;
   guardSource?: string;
+  probePassThrough?: readonly GuardPassThrough[];
 }
 export type RunFileName = 'settings.json' | 'guard-config.json' | 'merge-guard.mjs' | 'merge-guard.sh';
 export const RUN_FILE_NAMES: readonly RunFileName[] = [
@@ -106,6 +107,9 @@ export function renderRunFiles(input: RunPermissionInput, dir: string, opts: Run
     readRoots: [...new Set(roots)],
     exactCommands: exactLines,
     defaultBranches: [...new Set([...BASE_DEFAULT_BRANCHES, input.defaultBranch])],
+    ...(opts.probePassThrough === undefined || opts.probePassThrough.length === 0
+      ? {}
+      : { probePassThrough: opts.probePassThrough }),
   };
   return {
     dir,

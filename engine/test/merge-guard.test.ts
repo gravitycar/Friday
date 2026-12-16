@@ -260,3 +260,42 @@ test('non-Bash tools pass, and the builder may read anywhere', () => {
   assert.equal(checkToolCall({ tool_name: 'Read', tool_input: { file_path: '/etc/hosts' }, cwd: work }, builder), null);
   assert.ok(checkToolCall({ tool_name: 'Read', tool_input: { file_path: '/etc/hosts' }, cwd: work }, cfg));
 });
+
+test('a probe pass-through entry lets exactly that Bash command or Read path past the guard', () => {
+  const { cfg, work } = fixture();
+  const probe: GuardConfig = {
+    ...cfg,
+    probePassThrough: [
+      { tool: 'Bash', value: 'git push origin HEAD:refs/heads/fx/probe-push' },
+      { tool: 'Bash', value: 'glab --version' },
+      { tool: 'Read', value: '/etc/hosts' },
+    ],
+  };
+  const call = (tool: string, input: Record<string, unknown>, c: GuardConfig) =>
+    checkToolCall({ tool_name: tool, tool_input: input, cwd: work }, c);
+  assert.equal(call('Bash', { command: 'git push origin HEAD:refs/heads/fx/probe-push' }, probe), null);
+  assert.equal(call('Bash', { command: 'glab --version' }, probe), null);
+  assert.equal(call('Read', { file_path: '/etc/hosts' }, probe), null);
+  assert.ok(call('Bash', { command: 'git push origin HEAD:refs/heads/fx/other' }, probe));
+  assert.ok(call('Bash', { command: 'glab --version --x' }, probe));
+  assert.ok(call('Bash', { command: 'glab mr merge 1' }, probe));
+  assert.ok(call('Read', { file_path: '/etc/passwd' }, probe));
+  assert.ok(call('Bash', { command: 'glab --version' }, cfg));
+  assert.ok(call('Read', { file_path: '/etc/hosts' }, cfg));
+});
+
+test('parseGuardConfig accepts and validates probePassThrough and still refuses unknown keys', () => {
+  const { cfg } = fixture();
+  const ok = parseGuardConfig(JSON.stringify({ ...cfg, probePassThrough: [{ tool: 'Bash', value: 'node -e 1' }] }));
+  assert.deepEqual(ok.probePassThrough, [{ tool: 'Bash', value: 'node -e 1' }]);
+  assert.equal('probePassThrough' in parseGuardConfig(JSON.stringify(cfg)), false);
+  for (const bad of [
+    'x',
+    [{ tool: 'Write', value: 'a' }],
+    [{ tool: 'Bash', value: '' }],
+    [{ tool: 'Bash', value: 'a', extra: 1 }],
+    ['a'],
+  ])
+    assert.throws(() => parseGuardConfig(JSON.stringify({ ...cfg, probePassThrough: bad })));
+  assert.throws(() => parseGuardConfig(JSON.stringify({ ...cfg, other: 1 })), /unknown key/);
+});

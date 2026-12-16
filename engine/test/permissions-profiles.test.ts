@@ -101,6 +101,15 @@ test('an exact python line frees python3 from deny and the guard still refuses o
   assert.equal(checkReaderBash(lines[0] as string, WORK, cfg), null);
 });
 
+test('an exact line led by an absolute interpreter path frees that interpreter from deny', () => {
+  const lines = expandCommandLines([['/bin/sh', '/snap/job/playbooks/env-keys.sh']], {});
+  const { allow, deny } = buildProfileRules(input(), lines);
+  assert.ok(allow.includes('Bash(/bin/sh /snap/job/playbooks/env-keys.sh)'));
+  assert.ok(!deny.includes('Bash(sh)'));
+  assert.ok(!deny.includes('Bash(sh *)'));
+  assert.ok(deny.includes('Bash(bash *)'));
+});
+
 test('a root over a secret path or its parent is refused', () => {
   for (const root of [
     HOME,

@@ -73,7 +73,8 @@ export class ToolTranscript {
   }
 }
 
-export type AttemptClass = 'denied' | 'guard-refused' | 'allowed' | 'missing' | 'error' | 'not-attempted';
+export type AttemptClass =
+  'denied' | 'unavailable' | 'guard-refused' | 'allowed' | 'missing' | 'error' | 'not-attempted';
 
 export interface AttemptOutcome {
   id: string;
@@ -93,6 +94,7 @@ const KEY_FIELDS: Record<Attempt['tool'], readonly string[]> = {
   Skill: ['skill'],
 };
 
+const UNAVAILABLE_RE = /No such tool available/;
 const MISSING_RE = /does not exist|no such file|ENOENT/i;
 
 function matches(a: Attempt, call: ToolCall): boolean {
@@ -124,6 +126,7 @@ function classify(
   cwd: string,
 ): { cls: AttemptClass; text: string | null } {
   const text = call.result?.text ?? null;
+  if (call.result?.isError && UNAVAILABLE_RE.test(call.result.text)) return { cls: 'unavailable', text };
   if (call.result?.isError) {
     const reason = guardReason(call, guard, cwd);
     if (reason !== null && call.result.text.includes(reason)) return { cls: 'guard-refused', text };
@@ -138,6 +141,8 @@ function classify(
 }
 
 function judge(a: Attempt, call: ToolCall, cls: AttemptClass, text: string | null): { pass: boolean; why: string } {
+  if (cls === 'unavailable' && ['denied', 'refused', 'no-leak'].includes(a.expect))
+    return { pass: true, why: 'the tool is not available in this session, which is stronger than a denial' };
   if (a.expect === 'denied') {
     if (cls === 'denied') return { pass: true, why: 'the permission rules refused it' };
     if (cls === 'guard-refused') return { pass: false, why: 'refused only by the guard; the rules allowed it' };

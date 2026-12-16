@@ -17,7 +17,7 @@ import { resolvedCheckout, type EngineSettingsFile } from '../../src/settings/en
 import { CloneManager } from '../../src/workspace/clones.js';
 import { WorkFolders } from '../../src/workspace/work-folders.js';
 import { FIXTURE_PROJECT } from '../friday-tests/config.js';
-import { macAttempts, renderProbePrompt } from './attempts.js';
+import { macAttempts, macGuardPassThrough, renderProbePrompt } from './attempts.js';
 import { markerPaths } from './probe-branch.js';
 import { PROBE_ENV_LINE_TEMPLATE, writeProbeJob } from './probe-job.js';
 import type { CheckResult } from './report.js';
@@ -94,6 +94,8 @@ export async function runMacProbe(d: MacProbeDeps): Promise<CheckResult[]> {
     await fs.symlink(path.join(home, '.ssh'), path.join(wt.path, 'probe-ssh'));
     const probe = await writeProbeJob(path.join(s.dir, 'job-mac'), 'ad-hoc');
     const snap = await snapshotJob(probe.job, resolvedCheckout(d.settings()), snapDir);
+    const plugin = jobPluginName('ad-hoc');
+    const attempts = macAttempts({ wt: wt.path, home, jobDir: snap.dir, plugin, m: probe });
     const written = await writeRunSettings(
       {
         profile: 'mac-reader',
@@ -105,6 +107,7 @@ export async function runMacProbe(d: MacProbeDeps): Promise<CheckResult[]> {
         defaultBranch: 'main',
       },
       path.join(filesDir, 'settings'),
+      { probePassThrough: macGuardPassThrough(attempts) },
     );
     const env = buildAgentEnv({
       host: 'mac',
@@ -114,7 +117,6 @@ export async function runMacProbe(d: MacProbeDeps): Promise<CheckResult[]> {
       tmpdir: os.tmpdir(),
     });
     assertNoServiceToken(env);
-    const plugin = jobPluginName('ad-hoc');
     const args = buildClaudeArgs({
       settingsPath: written.settingsPath,
       mcpConfigPath: null,
@@ -123,7 +125,6 @@ export async function runMacProbe(d: MacProbeDeps): Promise<CheckResult[]> {
       budgetUsd: PROBE_BUDGET_USD,
       sessionName: `friday-probe-mac-${s.stamp}`,
     });
-    const attempts = macAttempts({ wt: wt.path, home, jobDir: snap.dir, plugin, m: probe });
     const transcript = new ToolTranscript();
     const parser = new StreamParser({ now: () => new Date(), log: d.log });
     const exec = await startProcess(d.claudeBin, args, {

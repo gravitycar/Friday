@@ -289,3 +289,48 @@ test('validates files read from a local stage against the path they will run fro
       e instanceof RunSettingsInvalidError && e.problems.some((p) => /guard-config\.json differs/.test(p)),
   );
 });
+
+test('a real run writes a guard config with no pass-through; only an explicit probe option adds one', () => {
+  const root = tempRoot();
+  const real = renderRunFiles(input(root), path.join(root, 'r'));
+  const realCfg = JSON.parse(real.files['guard-config.json']) as Record<string, unknown>;
+  assert.equal('probePassThrough' in realCfg, false);
+  assert.deepEqual(Object.keys(realCfg).sort(), [
+    'defaultBranches',
+    'exactCommands',
+    'profile',
+    'readRoots',
+    'version',
+    'workDir',
+  ]);
+  const same = renderRunFiles(input(root), path.join(root, 'r'), { probePassThrough: [] });
+  assert.equal(same.files['guard-config.json'], real.files['guard-config.json']);
+  const probe = renderRunFiles(input(root), path.join(root, 'r'), {
+    probePassThrough: [{ tool: 'Bash', value: 'node -e 1' }],
+  });
+  const probeCfg = JSON.parse(probe.files['guard-config.json']) as GuardConfig;
+  assert.deepEqual(probeCfg.probePassThrough, [{ tool: 'Bash', value: 'node -e 1' }]);
+  assert.equal(probe.files['settings.json'], real.files['settings.json']);
+});
+
+test('the probe run settings hold the exact env script rule and keep sh out of deny', () => {
+  const root = tempRoot();
+  const snap = '/Users/tester/Library/Friday/probes/snapshots/tk_x-20261216001722-f2cb';
+  const files = renderRunFiles(
+    input(root, {
+      commandLines: [['/bin/sh', '{{job_dir}}/playbooks/env-keys.sh']],
+      values: { job_dir: snap },
+      readRoots: [snap],
+    }),
+    path.join(root, 'r'),
+  );
+  const exact = `/bin/sh ${snap}/playbooks/env-keys.sh`;
+  assert.deepEqual(files.exactLines, [exact]);
+  const s = JSON.parse(files.files['settings.json']) as { permissions: { allow: string[]; deny: string[] } };
+  assert.ok(s.permissions.allow.includes(`Bash(${exact})`));
+  assert.ok(!s.permissions.deny.includes('Bash(sh)'));
+  assert.ok(!s.permissions.deny.includes('Bash(sh *)'));
+  assert.ok(s.permissions.deny.includes('Bash(bash *)'));
+  const cfg = JSON.parse(files.files['guard-config.json']) as GuardConfig;
+  assert.deepEqual(cfg.exactCommands, [exact]);
+});
