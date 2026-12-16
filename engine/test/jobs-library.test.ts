@@ -21,6 +21,14 @@ const SETTINGS_LOG = 'engine settings are not valid; job folders were not scanne
 const MD = 'jobs/reviews/job.md';
 const NEW_SCHEDULE_MD = reviewsWith('"*/30 7-17 * * 1-5"', '"30 9 * * 1-5"');
 
+function openedFor(lines: Record<string, unknown>[], file: string): number {
+  return messages(lines, 'job file error item opened').filter((l) => String(l['task']).includes(file)).length;
+}
+
+function closedFor(lines: Record<string, unknown>[], file: string): number {
+  return messages(lines, 'job file error item closed').filter((l) => String(l['task']).includes(file)).length;
+}
+
 function messages(lines: Record<string, unknown>[], msg: string): Record<string, unknown>[] {
   return lines.filter((l) => l['msg'] === msg);
 }
@@ -72,6 +80,43 @@ describe('JobLibrary state machine', () => {
     assert.equal(rig.library.runnable('reviews'), false);
     assert.equal(status.problem?.using_last_good, false);
     assert.equal(status.problem?.field, 'schedule');
+  });
+
+  it('opens one error item at start for a file that is bad from the first scan, and closes it when fixed', async () => {
+    const rig = await libraryRig({ [MD]: BAD_CRON_MD });
+    await rig.library.start();
+    await rig.library.stop();
+    const items = reviewsItems(rig);
+    assert.equal(items.length, 1);
+    assert.match(items[0]?.description ?? '', /no good version since the engine started/);
+    assert.equal(openedFor(rig.lines, 'jobs/reviews/job.md'), 1);
+    await rig.write(MD, REVIEWS_JOB_MD);
+    await rig.library.refresh();
+    assert.equal(reviewsItems(rig).length, 0);
+    assert.equal(closedFor(rig.lines, 'jobs/reviews/job.md'), 1);
+    assert.equal(rig.library.runnable('reviews'), true);
+  });
+
+  it('opens one item at start for an unknown job folder and no second on later scans', async () => {
+    const rig = await libraryRig({ [MD]: REVIEWS_JOB_MD, 'jobs/quick-wins/notes.md': 'x' });
+    await rig.library.start();
+    await rig.library.refresh();
+    await rig.library.refresh();
+    await rig.library.stop();
+    const items = rig.store.tasks.listOpen('ad-hoc').filter((t) => t.ref === 'jobs/quick-wins');
+    assert.equal(items.length, 1);
+    assert.equal(messages(rig.lines, 'unknown job folder item opened').length, 1);
+  });
+
+  it('adds no second item when a restarted library sees the same bad file again', async () => {
+    const rig = await libraryRig({ [MD]: BAD_CRON_MD });
+    await rig.library.start();
+    await rig.library.stop();
+    const again = rig.makeLibrary();
+    await again.start();
+    await again.stop();
+    assert.equal(reviewsItems(rig).length, 1);
+    assert.equal(openedFor(rig.lines, 'jobs/reviews/job.md'), 1);
   });
 
   it('is not runnable and reports a missing file', async () => {
