@@ -176,6 +176,57 @@ describe('rebasesPrecheck re-fetches an unsettled merge request', () => {
     assert.equal(c.store.tasks.listOpen('rebases').length, 1);
   });
 
+  it('escalates a requeued new task that stays unsettled for an hour, once', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const t = openTask(c, `${ION}!5`, 'new');
+    const run = (ms: number) =>
+      createRebasesPrecheck({ sleep: instantSleep().sleep })({
+        ...c.ctx,
+        now: new Date(c.ctx.now.getTime() + ms),
+      });
+    await run(0);
+    await run(UNSETTLED_LIMIT_MS - 1000);
+    assert.equal(c.store.tasks.get(t.handle).status, 'new');
+    await run(UNSETTLED_LIMIT_MS);
+    const after = c.store.tasks.get(t.handle);
+    assert.equal(after.status, 'needs feedback');
+    assert.match(after.notes, /without finishing its merge status check/);
+    await run(UNSETTLED_LIMIT_MS + 60_000);
+    assert.equal(c.store.tasks.listOpen('rebases').length, 1);
+    assert.equal(c.store.tasks.get(t.handle).notes.split('without finishing').length, 2);
+  });
+
+  it('leaves an in-progress task alone at the limit', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const run = (ms: number) =>
+      createRebasesPrecheck({ sleep: instantSleep().sleep })({
+        ...c.ctx,
+        now: new Date(c.ctx.now.getTime() + ms),
+      });
+    await run(0);
+    const t = openTask(c, `${ION}!5`, 'in progress', true);
+    await run(UNSETTLED_LIMIT_MS + 1000);
+    assert.equal(c.store.tasks.get(t.handle).status, 'in progress');
+  });
+
+  it('clears the unsettled markers of a merge request that is no longer open', async () => {
+    const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
+    const c = rebasesCtx({ fake: g.fake });
+    const run = (ms: number) =>
+      createRebasesPrecheck({ sleep: instantSleep().sleep })({
+        ...c.ctx,
+        now: new Date(c.ctx.now.getTime() + ms),
+      });
+    await run(0);
+    await run(UNSETTLED_LIMIT_MS);
+    assert.equal(c.store.handled.withPrefix('unsettled:').length, 2);
+    g.state.mrs.length = 0;
+    await run(UNSETTLED_LIMIT_MS + 1000);
+    assert.equal(c.store.handled.withPrefix('unsettled:').length, 0);
+  });
+
   it('restarts the clock once the status settles', async () => {
     const g = rebasesGitLab([mr(5, { has_conflicts: true, status: 'checking' })]);
     const c = rebasesCtx({ fake: g.fake });

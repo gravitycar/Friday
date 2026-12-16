@@ -73,12 +73,19 @@ export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck
         if (first === null) {
           ctx.store.handled.mark('rebases', marker, `${mr.sha}|${ctx.now.toISOString()}`);
         } else if (ctx.now.getTime() - first >= UNSETTLED_LIMIT_MS) {
-          if (ctx.store.tasks.openFor('rebases', ref) === undefined && !stuckReported(ctx, ref, mr.sha)) {
+          const open = ctx.store.tasks.openFor('rebases', ref);
+          if (open === undefined && !stuckReported(ctx, ref, mr.sha)) {
             const t = ctx.store.tasks.create({ job: 'rebases', ref, subject: mr.title, created_by: 'job' });
             ctx.store.tasks.escalate(t.handle, UNSETTLED_NOTE);
             ctx.store.handled.mark('rebases', `${UNSETTLED_PREFIX}reported:${ref}`, mr.sha);
+            continue;
           }
-          continue;
+          if (open?.status === 'new' && !stuckReported(ctx, ref, mr.sha)) {
+            ctx.store.tasks.escalate(open.handle, UNSETTLED_NOTE);
+            ctx.store.handled.mark('rebases', `${UNSETTLED_PREFIX}reported:${ref}`, mr.sha);
+            continue;
+          }
+          if (open === undefined) continue;
         }
         ctx.log.info(
           `skipped ${ref}: GitLab is still checking its merge status (${mr.detailed_merge_status}); looking again next cycle`,
@@ -120,6 +127,17 @@ export function createRebasesPrecheck(deps: Partial<RebasesDeps> = {}): Precheck
     }
 
     const scanned = new Set(ctx.repos.map((r) => r.project));
+    for (const m of ctx.store.handled.withPrefix(UNSETTLED_PREFIX)) {
+      if (m.job !== 'rebases') continue;
+      const ref = m.key.slice(
+        m.key.startsWith(`${UNSETTLED_PREFIX}reported:`)
+          ? `${UNSETTLED_PREFIX}reported:`.length
+          : UNSETTLED_PREFIX.length,
+      );
+      const parsed = parseMrRef(ref);
+      if (parsed !== null && scanned.has(parsed.project) && !openRefs.has(ref))
+        ctx.store.handled.clear('rebases', m.key);
+    }
     for (const task of ctx.store.tasks.listOpen('rebases')) {
       if (task.parent_handle !== null || task.status !== 'new') continue;
       if (busy.has(task.ref) || found.has(task.ref) || unsettled.has(task.ref)) continue;
