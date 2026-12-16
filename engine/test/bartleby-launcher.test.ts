@@ -110,6 +110,9 @@ describe('BartlebyRunLauncher run record and files', () => {
     assert.equal(at('--settings'), `/srv/quickwin/runs/${cfg.runKey}/settings/settings.json`);
     assert.equal(cfg.env['GIT_CONFIG_GLOBAL'], '/srv/quickwin/etc/gitconfig');
     assert.equal(cfg.env['HOME'], '/home/quickwin');
+    assert.equal(cfg.env['GIT_EDITOR'], '/usr/bin/true');
+    assert.equal(cfg.env['GIT_SEQUENCE_EDITOR'], '/usr/bin/true');
+    assert.equal(cfg.env['EDITOR'], '/usr/bin/true');
     assert.equal(cfg.env['CLAUDE_CODE_DISABLE_CLAUDE_MDS'], '1');
     assert.equal(cfg.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'], '1');
     assert.equal(cfg.env['CLAUDE_CODE_OAUTH_TOKEN'], undefined);

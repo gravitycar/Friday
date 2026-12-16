@@ -16,6 +16,8 @@ export interface AgentEnvInput {
 const EXTRA_ENV_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
 const RESERVED_ENV_NAMES = new Set(['PATH', 'HOME', 'USER', 'TMPDIR']);
 
+const NO_EDITOR = '/usr/bin/true';
+
 const LOGIN_TOKEN_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
 export const SERVICE_TOKEN_KEY_RE = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE|CREDENTIAL|AUTH_SOCK/i;
 export const SERVICE_TOKEN_VALUE_RE = new RegExp(`glpat-|gldt-|glrt-|${SHORTCUT_PREFIXED_ANYWHERE_SOURCE}`);
@@ -37,6 +39,9 @@ export function buildAgentEnv(i: AgentEnvInput): Record<string, string> {
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
+    GIT_EDITOR: NO_EDITOR,
+    GIT_SEQUENCE_EDITOR: NO_EDITOR,
+    EDITOR: NO_EDITOR,
   };
   for (const [name, value] of Object.entries(i.extraEnv ?? {})) {
     if (!EXTRA_ENV_NAME_RE.test(name) || RESERVED_ENV_NAMES.has(name) || name.startsWith('CLAUDE_'))

@@ -56,6 +56,13 @@ describe('claude args and agent env', () => {
     }
   });
 
+  it('sets the editor variables to /usr/bin/true on both hosts', () => {
+    for (const host of ['mac', 'bartleby'] as const) {
+      const env = buildAgentEnv({ host, home: '/h', user: 'u', path: '/usr/bin', tmpdir: '/t' });
+      for (const name of ['GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'EDITOR']) assert.equal(env[name], '/usr/bin/true');
+    }
+  });
+
   it('refuses a login token on the Mac and token-shaped values', () => {
     assert.throws(
       () => buildAgentEnv({ host: 'mac', home: '/h', user: 'u', path: '/p', tmpdir: '/t', claudeOAuthToken: 'a' }),
@@ -91,6 +98,9 @@ const ALLOWED_KEYS = [
   'GIT_CONFIG_GLOBAL',
   'GIT_CONFIG_NOSYSTEM',
   'GIT_TERMINAL_PROMPT',
+  'GIT_EDITOR',
+  'GIT_SEQUENCE_EDITOR',
+  'EDITOR',
 ].sort();
 
 describe('claude args safety rows', () => {

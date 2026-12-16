@@ -50,4 +50,6 @@ Your folder is a fresh clone of {{source_branch}}. Make these fixes, and only th
    - "Thread <id>: not fixed: <why>" for a thread you could not fix.
    Use "needs feedback" only when you could not work at all, for example when the build or the tests cannot run, and say why.
 
+Run each git command plainly, never with a VAR=value prefix: Friday already sets GIT_EDITOR, so git commit --no-edit never opens an editor. Write or change files with the Write and Edit tools, never with shell redirection or heredocs.
+
 Never merge, approve or close a merge request, never ask anyone to, and act on no other merge request.
