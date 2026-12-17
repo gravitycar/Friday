@@ -1,7 +1,7 @@
 # Friday Specification: Version 1 Jobs
 
 ## Document Metadata
-- **Version**: 0.1.0
+- **Version**: 0.1.1
 - **Author**: Mike Andersen
 - **Created**: 2026-12-13
 - **Status**: Draft
@@ -28,7 +28,7 @@ Friday reviews MRs where Mike is an assigned reviewer, and posts the review in M
 
 - **FR-5**: The precheck finds open, non-draft MRs where Mike is a reviewer and is not the author, and whose head commit Friday has not reviewed. Each one becomes a task.
 - **FR-6**: Every review uses two reviewers, for a broader view. The agent works in a read-only worktree at the MR head, with the `mac-reader` profile and the exact command lines the skills need (03 FR-7):
-  - The `code-reviewer-metarouter` skill, with its Codex backend.
+  - The `code-reviewer-metarouter` skill, with its Codex backend. Codex is optional: when its usage is used up or it errors, the review proceeds with `/code-review` alone and the summary says Codex was skipped (D-43).
   - Claude Code's `/code-review` skill, at the effort set in the job's settings (default `high`).
 
   The agent merges the two sets of findings, removes duplicates, and checks each finding against the code before it posts it. When one reviewer fails, the agent posts the other's review and says which one failed in the summary.
@@ -104,7 +104,7 @@ Friday keeps Mike's MRs current with their target branches.
 11. **AT-11 — Test switch** — **Verifies**: AC-11 — **Method**: automated test with a fake GitLab — **Expected**: one task for the test project, none for Ion.
 
 ## Open Questions
-1. **OQ-1 — Codex backend for reviews**: RESOLVED 2026-12-13. Use both Codex and `/code-review` (D-20).
+1. **OQ-1 — Codex backend for reviews**: RESOLVED 2026-12-13. Use both Codex and `/code-review` (D-20). Codex is optional, and the review goes on without it when it is unavailable (D-43).
 2. **OQ-2 — When an MR counts as behind**: RESOLVED 2026-12-13. Rebase on a conflict only (D-21).
 3. **OQ-3 — Approved MRs and rebases**: RESOLVED 2026-12-13. Rebase approved MRs too (D-21).
 4. **OQ-4 — Test MRs**: RESOLVED 2026-12-13. Live tests run in the private project `mike.andersen/friday-tests` (D-22).
@@ -114,3 +114,4 @@ Friday keeps Mike's MRs current with their target branches.
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
 | 0.1.0 | 2026-12-13 | Mike Andersen | Initial draft |
+| 0.1.1 | 2026-12-17 | Mike Andersen | Codex is optional in Reviews (D-43) |

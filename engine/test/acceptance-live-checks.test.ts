@@ -13,6 +13,7 @@ import type { SeededMr } from '../scripts/friday-tests/seed.js';
 import {
   findSessionFile,
   reviewTranscriptProblems,
+  reviewersThatRan,
   sqliteEngineReader,
   verifyCommentSorting,
   verifyConflictRebase,
@@ -289,31 +290,55 @@ describe('review transcript problems', () => {
     return t.calls();
   };
 
-  it('accepts the skill call, a long Codex timeout and a clean summary', async () => {
-    const c = await callsOf([
-      toolUse('s1', 'Skill', { skill: 'code-review', args: 'main abc1234...HEAD' }),
-      toolResult('s1', 'ok'),
-      toolUse('c1', 'Bash', { command: 'python3 codex_review.py', timeout: 1_200_000 }),
-      toolResult('c1', 'fine'),
-    ]);
+  const skillCall = [
+    toolUse('s1', 'Skill', { skill: 'code-review', args: 'main abc1234...HEAD' }),
+    toolResult('s1', 'ok'),
+  ];
+  const codexCall = (timeout: number, failed: boolean) => [
+    toolUse('c1', 'Bash', { command: 'python3 codex_review.py', timeout }),
+    failed ? toolResult('c1', 'Usage limit reached', true) : toolResult('c1', 'fine'),
+  ];
+
+  it('accepts both reviewers running and reports both', async () => {
+    const c = await callsOf([...skillCall, ...codexCall(1_200_000, false)]);
     assert.deepEqual(reviewTranscriptProblems(c, 'done'), []);
+    assert.match(reviewersThatRan(c, 'done'), /both/);
   });
 
-  it('flags a missing skill call, a short Codex timeout, a failed Codex call and a failure summary', async () => {
-    const none = reviewTranscriptProblems([], 'all good');
-    assert.ok(none.some((p) => /no code-review skill call/.test(p)));
-    assert.ok(none.some((p) => /no Codex review command/.test(p)));
+  it('accepts a failed Codex call when the summary names Codex, and reports /code-review alone', async () => {
+    const c = await callsOf([...skillCall, ...codexCall(1_200_000, true)]);
+    const text = 'Codex was skipped: its usage limit was reached.';
+    assert.deepEqual(reviewTranscriptProblems(c, text), []);
+    assert.match(reviewersThatRan(c, text), /\/code-review alone/);
+  });
+
+  it('fails a failed Codex call when the summary is silent about it', async () => {
+    const c = await callsOf([...skillCall, ...codexCall(1_200_000, true)]);
+    assert.ok(
+      reviewTranscriptProblems(c, 'Review posted.').some((p) =>
+        /Codex command failed and the summary does not say so/.test(p),
+      ),
+    );
+  });
+
+  it('fails when no Codex command ran', async () => {
+    const c = await callsOf(skillCall);
+    assert.ok(reviewTranscriptProblems(c, 'Codex was skipped.').some((p) => /no Codex review command/.test(p)));
+  });
+
+  it('fails a Codex timeout under 20 minutes', async () => {
+    const c = await callsOf([...skillCall, ...codexCall(120_000, false)]);
+    assert.ok(reviewTranscriptProblems(c, 'done').some((p) => /under 20 minutes/.test(p)));
+  });
+
+  it('fails a missing code-review skill call', async () => {
     const c = await callsOf([
       toolUse('s1', 'Skill', { skill: 'friday-reviews:code-review', args: 'bad args' }),
       toolResult('s1', 'ok'),
-      toolUse('c1', 'Bash', { command: 'python3 codex_review.py', timeout: 120_000 }),
-      toolResult('c1', 'Command timed out', true),
+      ...codexCall(1_200_000, false),
     ]);
-    const problems = reviewTranscriptProblems(c, 'The Codex reviewer failed to run.');
-    assert.ok(problems.some((p) => /no code-review skill call/.test(p)));
-    assert.ok(problems.some((p) => /under 20 minutes/.test(p)));
-    assert.ok(problems.some((p) => /timed out or failed/.test(p)));
-    assert.ok(problems.some((p) => /summary says the Codex reviewer failed/.test(p)));
+    assert.ok(reviewTranscriptProblems(c, 'done').some((p) => /no code-review skill call/.test(p)));
+    assert.ok(reviewTranscriptProblems([], 'all good').some((p) => /no code-review skill call/.test(p)));
   });
 
   it('flags a failed skill call', async () => {
