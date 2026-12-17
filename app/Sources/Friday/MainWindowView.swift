@@ -1,14 +1,13 @@
 import AppKit
 import FridayKit
 import SwiftUI
-import os
 
 struct MainWindowView: View {
     @Bindable var model: MainWindowModel
     let status: EngineFeed
     let controls: EngineControlsModel
 
-    private static let logger = Logger(subsystem: "com.gravitycar.friday", category: "window")
+    @State private var frameMemory: WindowFrameMemory?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,14 +25,11 @@ struct MainWindowView: View {
         .background(
             WindowAccessor { window in
                 window.isRestorable = false
-                do {
-                    let target = try WindowFrameMemory.attach(
-                        to: window, screens: NSScreen.screens.map(\.visibleFrame))
-                    DispatchQueue.main.async {
-                        if window.frame != target { window.setFrame(target, display: true) }
-                    }
-                } catch {
-                    Self.logger.fault("Window frame memory failed: \(String(describing: error))")
+                let target = WindowFrameMemory.restore(
+                    window, screens: NSScreen.screens.map(\.visibleFrame))
+                frameMemory = WindowFrameMemory(window: window)
+                DispatchQueue.main.async {
+                    if window.frame != target { window.setFrame(target, display: true) }
                 }
             })
     }

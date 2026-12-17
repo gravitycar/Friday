@@ -1,36 +1,72 @@
 import AppKit
 
 @MainActor
-public protocol FrameAutosaving: AnyObject {
+public protocol RememberedWindow: AnyObject {
     var frame: NSRect { get }
     func setFrame(_ frameRect: NSRect, display flag: Bool)
-    func setFrameAutosaveName(_ name: NSWindow.FrameAutosaveName) -> Bool
 }
 
-extension NSWindow: FrameAutosaving {}
-
-public enum WindowFrameError: Error, Equatable {
-    case nameInUse(String)
-}
+extension NSWindow: RememberedWindow {}
 
 @MainActor
-public enum WindowFrameMemory {
-    public static let autosaveName = "FridayMainWindow"
+public final class WindowFrameMemory {
+    public static let defaultsKey = "Friday.mainWindowFrame"
+    public static let legacyDefaultsKey = "NSWindow Frame FridayMainWindow"
+    public static let windowNotifications: [Notification.Name] = [
+        NSWindow.didMoveNotification,
+        NSWindow.didResizeNotification,
+        NSWindow.didEndLiveResizeNotification,
+        NSWindow.willCloseNotification,
+    ]
+
+    private let window: any RememberedWindow
+    private let defaults: UserDefaults
+    private var observers: [any NSObjectProtocol] = []
+    private let center: NotificationCenter
 
     @discardableResult
-    public static func attach(
-        to window: some FrameAutosaving,
+    public static func restore(
+        _ window: some RememberedWindow,
         defaults: UserDefaults = .standard,
         screens: [CGRect]
-    ) throws -> CGRect {
+    ) -> CGRect {
         let saved = WindowPlacement.parse(
-            savedFrame: defaults.string(forKey: "NSWindow Frame \(autosaveName)"))
+            savedFrame: defaults.string(forKey: defaultsKey)
+                ?? defaults.string(forKey: legacyDefaultsKey))
         let target = WindowPlacement.frame(
             saved: saved, screens: screens, defaultSize: window.frame.size)
         window.setFrame(target, display: false)
-        if !window.setFrameAutosaveName(autosaveName) {
-            throw WindowFrameError.nameInUse(autosaveName)
-        }
         return target
+    }
+
+    public init(
+        window: some RememberedWindow,
+        defaults: UserDefaults = .standard,
+        center: NotificationCenter = .default
+    ) {
+        self.window = window
+        self.defaults = defaults
+        self.center = center
+        for name in Self.windowNotifications {
+            observers.append(
+                center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.save() }
+                })
+        }
+        observers.append(
+            center.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.save() }
+            })
+    }
+
+    isolated deinit {
+        for observer in observers { center.removeObserver(observer) }
+    }
+
+    public func save() {
+        let f = window.frame
+        defaults.set("\(f.minX) \(f.minY) \(f.width) \(f.height)", forKey: Self.defaultsKey)
     }
 }

@@ -5,33 +5,13 @@ import Testing
 @testable import FridayKit
 
 @MainActor
-private final class FakeWindow: FrameAutosaving {
-    let defaults: UserDefaults
-    var calls: [String] = []
-    var nameAccepted = true
+private final class FakeWindow: RememberedWindow {
     var frame = NSRect(x: 0, y: 0, width: 960, height: 620)
-    private var autosaveName: String?
-
-    init(defaults: UserDefaults) { self.defaults = defaults }
+    var calls = 0
 
     func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        calls.append("setFrame")
+        calls += 1
         frame = frameRect
-    }
-
-    func setFrameAutosaveName(_ name: NSWindow.FrameAutosaveName) -> Bool {
-        calls.append("autosave:\(name)")
-        if nameAccepted { autosaveName = name }
-        return nameAccepted
-    }
-
-    func moveAndResize(to newFrame: NSRect) {
-        frame = newFrame
-        if let autosaveName {
-            defaults.set(
-                "\(Int(newFrame.minX)) \(Int(newFrame.minY)) \(Int(newFrame.width)) \(Int(newFrame.height)) 0 0 1440 900",
-                forKey: "NSWindow Frame \(autosaveName)")
-        }
     }
 }
 
@@ -39,6 +19,8 @@ private let laptop = CGRect(x: 0, y: 0, width: 1440, height: 875)
 private let external = CGRect(x: 1440, y: -300, width: 2560, height: 1415)
 private let leftOfLaptop = CGRect(x: -1920, y: 0, width: 1920, height: 1055)
 private let belowLaptop = CGRect(x: 0, y: -1000, width: 1440, height: 1000)
+private let builtIn = CGRect(x: 0, y: 74, width: 2056, height: 1216)
+private let hp27 = CGRect(x: -2560, y: 492, width: 2560, height: 1440)
 private let size = CGSize(width: 960, height: 620)
 
 @Suite struct WindowPlacementTests {
@@ -128,49 +110,118 @@ private let size = CGSize(width: 960, height: 620)
         return (defaults, name)
     }
 
-    @Test func placesThenStartsSaving() throws {
-        let (defaults, suite) = try scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let window = FakeWindow(defaults: defaults)
-        try WindowFrameMemory.attach(to: window, defaults: defaults, screens: [laptop])
-        #expect(window.calls == ["setFrame", "autosave:FridayMainWindow"])
+    private func saved(_ defaults: UserDefaults) -> CGRect? {
+        WindowPlacement.parse(savedFrame: defaults.string(forKey: WindowFrameMemory.defaultsKey))
     }
 
-    @Test func nameInUseThrows() throws {
+    @Test func aMovedWindowWritesItsFrame() throws {
         let (defaults, suite) = try scratchDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
-        let window = FakeWindow(defaults: defaults)
-        window.nameAccepted = false
-        #expect(throws: WindowFrameError.nameInUse("FridayMainWindow")) {
-            try WindowFrameMemory.attach(to: window, defaults: defaults, screens: [laptop])
+        let center = NotificationCenter()
+        let window = FakeWindow()
+        let memory = WindowFrameMemory(window: window, defaults: defaults, center: center)
+        window.frame = NSRect(x: -2000, y: 600, width: 1791, height: 900)
+        center.post(name: NSWindow.didMoveNotification, object: window)
+        #expect(saved(defaults) == CGRect(x: -2000, y: 600, width: 1791, height: 900))
+        withExtendedLifetime(memory) {}
+    }
+
+    @Test func aResizedWindowWritesItsFrame() throws {
+        let (defaults, suite) = try scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let window = FakeWindow()
+        let memory = WindowFrameMemory(window: window, defaults: defaults, center: center)
+        for name in [NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification] {
+            window.frame.size.height += 100
+            center.post(name: name, object: window)
+            #expect(saved(defaults)?.height == window.frame.height)
         }
+        withExtendedLifetime(memory) {}
     }
 
-    @Test func aMovedWindowComesBackWhereItWas() throws {
+    @Test func closingWritesTheFinalFrame() throws {
         let (defaults, suite) = try scratchDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
-        let first = FakeWindow(defaults: defaults)
-        try WindowFrameMemory.attach(to: first, defaults: defaults, screens: [laptop, external])
-        first.moveAndResize(to: NSRect(x: 2000, y: -100, width: 1000, height: 1200))
-        let second = FakeWindow(defaults: defaults)
-        try WindowFrameMemory.attach(to: second, defaults: defaults, screens: [laptop, external])
-        #expect(second.frame == NSRect(x: 2000, y: -100, width: 1000, height: 1200))
+        let center = NotificationCenter()
+        let window = FakeWindow()
+        let memory = WindowFrameMemory(window: window, defaults: defaults, center: center)
+        window.frame = NSRect(x: 5, y: 6, width: 700, height: 500)
+        center.post(name: NSWindow.willCloseNotification, object: window)
+        #expect(saved(defaults) == CGRect(x: 5, y: 6, width: 700, height: 500))
+        withExtendedLifetime(memory) {}
+    }
+
+    @Test func quittingWritesTheFinalFrame() throws {
+        let (defaults, suite) = try scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let window = FakeWindow()
+        let memory = WindowFrameMemory(window: window, defaults: defaults, center: center)
+        window.frame = NSRect(x: 9, y: 8, width: 800, height: 600)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        #expect(saved(defaults) == CGRect(x: 9, y: 8, width: 800, height: 600))
+        withExtendedLifetime(memory) {}
+    }
+
+    @Test func anotherWindowsNotificationsAreIgnored() throws {
+        let (defaults, suite) = try scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let window = FakeWindow()
+        let memory = WindowFrameMemory(window: window, defaults: defaults, center: center)
+        center.post(name: NSWindow.didMoveNotification, object: FakeWindow())
+        #expect(saved(defaults) == nil)
+        withExtendedLifetime(memory) {}
+    }
+
+    @Test func aSavedWindowComesBackExactlyOnTheAttachedDisplay() throws {
+        let (defaults, suite) = try scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let first = FakeWindow()
+        let memory = WindowFrameMemory(window: first, defaults: defaults, center: center)
+        first.frame = NSRect(x: -2000, y: 600, width: 1791, height: 900)
+        center.post(name: NSWindow.didMoveNotification, object: first)
+        let second = FakeWindow()
+        let target = WindowFrameMemory.restore(
+            second, defaults: defaults, screens: [builtIn, hp27])
+        #expect(second.frame == NSRect(x: -2000, y: 600, width: 1791, height: 900))
+        #expect(second.frame == target)
+        withExtendedLifetime(memory) {}
     }
 
     @Test func aWindowLeftOnADetachedDisplayComesBackOnTheMainScreen() throws {
         let (defaults, suite) = try scratchDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
-        let first = FakeWindow(defaults: defaults)
-        try WindowFrameMemory.attach(to: first, defaults: defaults, screens: [laptop, external])
-        first.moveAndResize(to: NSRect(x: 2000, y: -100, width: 1000, height: 700))
-        let second = FakeWindow(defaults: defaults)
-        let target = try WindowFrameMemory.attach(
-            to: second, defaults: defaults, screens: [laptop])
-        #expect(laptop.contains(second.frame))
-        #expect(second.frame == target)
+        defaults.set("-2000 600 1791 900", forKey: WindowFrameMemory.defaultsKey)
+        let window = FakeWindow()
+        WindowFrameMemory.restore(window, defaults: defaults, screens: [builtIn])
+        #expect(builtIn.contains(window.frame))
+        #expect(window.frame.size == CGSize(width: 1791, height: 900))
     }
 
-    @Test func autosaveNameIsFixed() {
-        #expect(WindowFrameMemory.autosaveName == "FridayMainWindow")
+    @Test func theLegacyAutosaveValueIsUsedOnlyWhenTheNewKeyIsMissing() throws {
+        let (defaults, suite) = try scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(
+            "-2000 600 1000 700 -2560 492 2560 1440 ", forKey: WindowFrameMemory.legacyDefaultsKey)
+        let legacy = FakeWindow()
+        WindowFrameMemory.restore(legacy, defaults: defaults, screens: [builtIn, hp27])
+        #expect(legacy.frame == NSRect(x: -2000, y: 600, width: 1000, height: 700))
+        defaults.set("-1500 700 1200 800", forKey: WindowFrameMemory.defaultsKey)
+        let current = FakeWindow()
+        WindowFrameMemory.restore(current, defaults: defaults, screens: [builtIn, hp27])
+        #expect(current.frame == NSRect(x: -1500, y: 700, width: 1200, height: 800))
+    }
+
+    @Test func theStaleOffScreenFrameFromTheRealMacIsBroughtOntoTheMainScreen() throws {
+        let (defaults, suite) = try scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(
+            "2909 -342 1791 618 -2560 492 2560 1440 ", forKey: WindowFrameMemory.legacyDefaultsKey)
+        let window = FakeWindow()
+        WindowFrameMemory.restore(window, defaults: defaults, screens: [builtIn, hp27])
+        #expect(builtIn.contains(window.frame))
     }
 }
