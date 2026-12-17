@@ -34,6 +34,14 @@ describe('MacRunLauncher', { timeout: 60_000 }, () => {
     assert.equal(rig.folders.lease(rig.task.handle).handle, rig.task.handle);
   });
 
+  it('upgrades a plain seen marker when a task starts in a live job', async () => {
+    const rig = await makeRunRig();
+    const live = { ...rig.job, settings: { ...rig.job.settings, mode: 'live' as const } };
+    rig.store.handled.mark(rig.task.job, `seen:${rig.task.ref}`, 'abc');
+    await rig.launcher({ lines: fixtureLines('success') }).run({ task: rig.task, job: live });
+    assert.equal(rig.store.handled.get(rig.task.job, `seen:${rig.task.ref}`)?.value, 'live abc');
+  });
+
   it('keeps the task alone when the run reported', async () => {
     const rig = await makeRunRig();
     const hold = path.join(path.dirname(rig.dump), 'go');

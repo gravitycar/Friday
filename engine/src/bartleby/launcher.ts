@@ -1,3 +1,4 @@
+import { upgradeMarkersForLiveStart } from '../runs/live-markers.js';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -252,6 +253,7 @@ export class BartlebyRunLauncher {
         is_retry: req.isRetry,
         run_key: runKey,
       });
+      upgradeMarkersForLiveStart(store, job, task);
       store.handled.mark(task.job, `bartleby-clone:${handle}`, workDir);
       try {
         return await this.execute({ req, runId: run.id, runKey, workDir, head, skills, timeoutMs, now });

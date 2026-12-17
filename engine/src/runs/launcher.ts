@@ -21,6 +21,7 @@ import { checkInit, type InitExpectation } from './init-check.js';
 import { jobPluginName, removeSnapshot, snapshotJob } from './job-snapshot.js';
 import { writeMcpConfig, type McpLaunch } from './mcp-config.js';
 import { applyOutcome, decideOutcome, type OutcomeDecision, type RunEnd, type StopReason } from './outcome.js';
+import { upgradeMarkersForLiveStart } from './live-markers.js';
 import { MAC_REPORTING, promptValues } from './prompt.js';
 import { StreamParser, type StreamSummary, type UsageLimitSignal } from './stream.js';
 
@@ -112,6 +113,7 @@ export class MacRunLauncher {
         is_retry: req.isRetry ?? false,
         run_key: runKey,
       });
+      upgradeMarkersForLiveStart(store, job, task);
       const binding = bindings.issue({
         task: task.handle,
         runId: run.id,

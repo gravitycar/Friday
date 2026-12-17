@@ -5,6 +5,7 @@ import { mrCommentsPrecheck } from '../src/jobs/mr-comments/precheck.js';
 import { pipelinesPrecheck } from '../src/jobs/pipelines/precheck.js';
 import { createRebasesPrecheck } from '../src/jobs/rebases/precheck.js';
 import { resultItemKey } from '../src/jobs/reviews/markers.js';
+import { upgradeMarkersForLiveStart } from '../src/runs/live-markers.js';
 import { reviewsPrecheck } from '../src/jobs/reviews/precheck.js';
 import { applyFindings } from '../src/scheduler/findings.js';
 import type { Precheck, PrecheckContext } from '../src/scheduler/types.js';
@@ -151,10 +152,10 @@ for (const [name, make] of Object.entries(rigs)) {
     });
 
     if (name !== 'rebases') {
-      it('lets a resumed task take the live finding', async () => {
+      it('lets a task the engine requeued take the live finding', async () => {
         const { rig, handle } = await waiting();
         assert.equal((await cycle(rig, 'live', false)).recorded.length, 0);
-        rig.store.tasks.requeue(handle, 'Mike resumed it');
+        rig.store.tasks.requeue(handle, 'the engine requeued it');
         const next = await cycle(rig, 'live', false);
         assert.equal(next.recorded.length, 1);
         assert.equal(next.recorded[0]?.created, false);
@@ -162,6 +163,34 @@ for (const [name, make] of Object.entries(rigs)) {
         assert.match(rig.store.handled.get(rig.job, `seen:${REF}`)?.value ?? '', /^live /);
       });
     }
+  });
+}
+
+for (const name of ['reviews', 'pipelines', 'mr-comments'] as const) {
+  describe(`${name}: a dry-run task that starts live before any live cycle`, () => {
+    it('is not repeated by the live cycles after it closes', async () => {
+      const make = rigs[name];
+      assert.ok(make);
+      const rig = make();
+      assert.equal((await cycle(rig, 'dry-run', false)).recorded.length, 1);
+      const task = openTop(rig);
+      assert.ok(task);
+      upgradeMarkersForLiveStart(rig.store, inMode(rig.ctx, 'live').job, task);
+      assert.match(rig.store.handled.get(name, `seen:${REF}`)?.value ?? '', /^live /);
+      closeAll(rig, task.handle);
+      assert.equal((await cycle(rig, 'live')).recorded.length, 0);
+      assert.equal((await cycle(rig, 'live')).recorded.length, 0);
+      assert.equal(rig.store.tasks.listOpen().filter((t) => t.job === name).length, 0);
+    });
+
+    it('leaves the markers alone when the job is still dry-run', async () => {
+      const rig = rigs[name]?.() as Rig;
+      await cycle(rig, 'dry-run', false);
+      const task = openTop(rig);
+      assert.ok(task);
+      upgradeMarkersForLiveStart(rig.store, inMode(rig.ctx, 'dry-run').job, task);
+      assert.doesNotMatch(rig.store.handled.get(name, `seen:${REF}`)?.value ?? '', /^live /);
+    });
   });
 }
 

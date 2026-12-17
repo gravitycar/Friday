@@ -1,4 +1,4 @@
-import type { JobMode } from '../api/contract.js';
+import type { JobKey, JobMode } from '../api/contract.js';
 import { parseMrRef } from '../actions/refs.js';
 import { allowedPlaceholders, jobDefinition } from '../jobs/registry.js';
 import type { JobFile } from '../jobs/job-file.js';
@@ -28,6 +28,13 @@ export function alreadySeen(stored: string | null | undefined, mode: JobMode, va
 
 function isDryMarker(stored: string | null | undefined): boolean {
   return typeof stored === 'string' && !stored.startsWith(LIVE_SEEN);
+}
+
+export function markSeenLive(store: Store, job: JobKey, ref: string): void {
+  const key = SEEN_PREFIX + ref;
+  const value = store.handled.get(job, key)?.value;
+  if (typeof value === 'string' && !value.startsWith(LIVE_SEEN))
+    store.handled.mark(job, key, seenStored('live', value));
 }
 
 function singleLine(text: string): boolean {
