@@ -1,7 +1,7 @@
 # Friday Specification: Version 1 Jobs
 
 ## Document Metadata
-- **Version**: 0.1.1
+- **Version**: 0.1.2
 - **Author**: Mike Andersen
 - **Created**: 2026-12-13
 - **Status**: Draft
@@ -33,6 +33,7 @@ Friday reviews MRs where Mike is an assigned reviewer, and posts the review in M
 
   The agent merges the two sets of findings, removes duplicates, and checks each finding against the code before it posts it. When one reviewer fails, the agent posts the other's review and says which one failed in the summary.
 - **FR-7**: When a review is not the first one on an MR, it covers the commits since Friday's last review, and it reads earlier threads so it does not repeat settled points.
+- **FR-7a**: Before posting, every review reads all existing comments on the MR, by anyone. It never posts a finding that someone has already raised, even in other words or on a nearby line; it may add to such a point only in its summary, which counts the findings it dropped for this reason.
 - **FR-8**: The agent posts each finding with `post_review_note` on its diff line, and one summary with `post_mr_comment`.
 - **FR-9**: When the review finds no blocking issue, the task closes as `done-auto`, and a new item "Ready for your approval: <MR>" enters "Friday Needs Me". Friday never approves.
 - **FR-10**: When the review judges the MR fundamentally flawed, or has too many problems to fix, the agent posts nothing. It escalates with its findings, and Mike decides what to post.
