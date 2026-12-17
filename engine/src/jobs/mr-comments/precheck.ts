@@ -1,5 +1,6 @@
 import { formatMrRef, parseMrRef } from '../../actions/refs.js';
 import { discussions, openMrsByAuthor } from '../../gitlab/queries.js';
+import { modeSuffix } from '../../scheduler/mode-marker.js';
 import type { Finding, Precheck } from '../../scheduler/types.js';
 import type { Store } from '../../store/index.js';
 import { threadMarkerKey, formatThreads, MAX_THREADS_PER_TASK, waitingThread, type WaitingThread } from './threads.js';
@@ -100,7 +101,7 @@ export const mrCommentsPrecheck: Precheck = async (ctx) => {
           c.store.handled.mark(
             'mr-comments',
             threadMarkerKey(r.finding.ref, t.thread),
-            `${t.waitingNote.id} ${r.task.handle}${c.job.settings.mode === 'live' ? ' live' : ''}`,
+            `${t.waitingNote.id} ${r.task.handle}${modeSuffix(c.job.settings.mode)}`,
           );
         }
       }

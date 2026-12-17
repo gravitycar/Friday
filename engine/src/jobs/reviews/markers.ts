@@ -1,4 +1,5 @@
 import type { JobMode } from '../../api/contract.js';
+import { modeSuffix, splitModeSuffix } from '../../scheduler/mode-marker.js';
 import { shortRef } from '../../store/naming.js';
 import type { Store, TaskRecord } from '../../store/index.js';
 
@@ -13,10 +14,8 @@ export interface ResultItem {
   mode: JobMode;
 }
 
-const LIVE_SUFFIX = ' live';
-
 export function resultItemValue(handle: string, head: string, mode: JobMode): string {
-  return `${handle} ${head}${mode === 'live' ? LIVE_SUFFIX : ''}`;
+  return `${handle} ${head}${modeSuffix(mode)}`;
 }
 
 export function openResultItem(store: Store, ref: string): ResultItem | null {
@@ -26,8 +25,6 @@ export function openResultItem(store: Store, ref: string): ResultItem | null {
   if (value === null) return null;
   const space = value.indexOf(' ');
   if (space < 0 || value.slice(0, space) !== task.handle) return null;
-  const rest = value.slice(space + 1);
-  return rest.endsWith(LIVE_SUFFIX)
-    ? { task, headSha: rest.slice(0, -LIVE_SUFFIX.length), mode: 'live' }
-    : { task, headSha: rest, mode: 'dry-run' };
+  const { text, mode } = splitModeSuffix(value.slice(space + 1));
+  return { task, headSha: text, mode };
 }

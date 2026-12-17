@@ -26,6 +26,10 @@ export function alreadySeen(stored: string | null | undefined, mode: JobMode, va
   return mode !== 'live' && stored === value;
 }
 
+function isDryMarker(stored: string | null | undefined): boolean {
+  return typeof stored === 'string' && !stored.startsWith(LIVE_SEEN);
+}
+
 function singleLine(text: string): boolean {
   return text !== '' && !/[\r\n]/.test(text);
 }
@@ -65,6 +69,14 @@ export function applyFindings(
       if (alreadySeen(store.handled.get(job.key, marker)?.value, job.settings.mode, finding.seen.value)) {
         unchanged++;
         continue;
+      }
+      const stored = store.handled.get(job.key, marker)?.value;
+      if (job.settings.mode === 'live' && isDryMarker(stored)) {
+        const open = store.tasks.openFor(job.key, finding.ref);
+        if (open !== undefined && open.status !== 'new') {
+          unchanged++;
+          continue;
+        }
       }
       const { task, created } = store.tasks.recordFinding({
         job: job.key,

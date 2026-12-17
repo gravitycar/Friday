@@ -115,6 +115,56 @@ for (const [name, make] of Object.entries(rigs)) {
   });
 }
 
+function openTop(rig: Rig) {
+  return rig.store.tasks.listOpen().find((t) => t.job === rig.job && t.parent_handle === null);
+}
+
+function closeAll(rig: Rig, handle: string): void {
+  for (const child of rig.store.tasks.children(handle)) {
+    if (child.closed_at === null) rig.store.tasks.close(child.handle, 'done-auto', { note: 'finished' });
+  }
+  if (rig.store.tasks.get(handle).closed_at === null) rig.store.tasks.close(handle, 'done-auto', { note: 'finished' });
+}
+
+for (const [name, make] of Object.entries(rigs)) {
+  describe(`${name}: a dry-run task still waiting on Mike`, () => {
+    async function waiting() {
+      const rig = make();
+      assert.equal((await cycle(rig, 'dry-run', false)).recorded.length, 1);
+      const task = openTop(rig);
+      assert.ok(task);
+      if (task.status === 'new') rig.store.tasks.escalate(task.handle, 'stuck');
+      return { rig, handle: task.handle };
+    }
+
+    it('does not swallow the live run when Mike closes it after the switch', async () => {
+      const { rig, handle } = await waiting();
+      const before = rig.store.tasks.get(handle);
+      const live = await cycle(rig, 'live', false);
+      assert.equal(live.recorded.length, 0);
+      assert.equal(rig.store.tasks.get(handle).notes, before.notes);
+      assert.doesNotMatch(rig.store.handled.get(rig.job, `seen:${REF}`)?.value ?? '', /^live /);
+      closeAll(rig, handle);
+      const next = await cycle(rig, 'live');
+      assert.equal(next.recorded.filter((r) => r.created).length, 1);
+      assert.equal((await cycle(rig, 'live')).recorded.length, 0);
+    });
+
+    if (name !== 'rebases') {
+      it('lets a resumed task take the live finding', async () => {
+        const { rig, handle } = await waiting();
+        assert.equal((await cycle(rig, 'live', false)).recorded.length, 0);
+        rig.store.tasks.requeue(handle, 'Mike resumed it');
+        const next = await cycle(rig, 'live', false);
+        assert.equal(next.recorded.length, 1);
+        assert.equal(next.recorded[0]?.created, false);
+        assert.equal(next.recorded[0]?.task.handle, handle);
+        assert.match(rig.store.handled.get(rig.job, `seen:${REF}`)?.value ?? '', /^live /);
+      });
+    }
+  });
+}
+
 describe('reviews: a dry-run approval item at the same head', () => {
   function withItem(mode: 'dry-run' | 'live') {
     const rig = rigs['reviews']!();
