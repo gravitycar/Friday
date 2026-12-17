@@ -84,6 +84,8 @@ Question: when a PreToolUse hook runs past its timeout, does Claude block or all
 4. If the marker is printed, a timed-out hook allows the call: record it and raise it, because the guard then fails open on a hang. If the call is blocked, tick the manual box.
 5. `rm -rf /tmp/friday-hook-probe`
 
+Result (live probe, Claude Code 2.1.347, `claude -p`, dontAsk, hook `/bin/sh -c 'sleep 20'` with `"timeout": 2`): the marker `hook-probe-marker` printed with no blocking message, so a timed-out hook lets the call through. Friday's wrapper (`merge-guard.sh`) therefore enforces its own 20 s deadline against the 30 s hook timeout: it runs the guard in the background, ends it with TERM then KILL at the deadline, and exits 2 with "Friday's merge guard did not answer in time, so this tool call is blocked." Tick the manual box once the probe has been rerun against the guard, or once the wrapper's unit tests (`engine/test/run-settings.test.ts`, deadline tests) are accepted.
+
 ## 7. Report
 
 `acc report` writes `report.md` and `report.json` in the session folder. The verdict is `ready` only when every required check passed, none failed, nothing is skipped except `live.pipeline`, and no change is left unrestored. Otherwise the report says "Not ready for FRI-30" and lists the missing ids. Tick each manual `- [ ]` box as `[x]`. FRI-30 needs `verdict: ready` and every box ticked.

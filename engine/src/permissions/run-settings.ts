@@ -33,6 +33,8 @@ export interface WrittenRunSettings {
 
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
 const SETTINGS_KEYS = ['permissions', 'hooks', 'disableAllHooks', 'enableAllProjectMcpServers', 'crossSessionInbound'];
+export const GUARD_HOOK_TIMEOUT_SECONDS = 30;
+export const GUARD_DEADLINE_SECONDS = 20;
 const BASE_DEFAULT_BRANCHES = ['master', 'main', 'develop'];
 
 function defaultGuardSource(): string {
@@ -79,12 +81,53 @@ function settingsObject(profile: RunPermissionInput['profile'], dir: string, rul
   };
 }
 
-function wrapperScript(nodePath: string): string {
+export function wrapperScript(nodePath: string, deadlineSeconds: number = GUARD_DEADLINE_SECONDS): string {
+  if (!Number.isInteger(deadlineSeconds) || deadlineSeconds < 1)
+    throw new RunSettingsInputError(`guard deadline ${deadlineSeconds} must be a whole number of seconds, at least 1`);
   return [
     '#!/bin/sh',
     'HERE=$(cd "$(dirname "$0")" && pwd) || exit 2',
-    `OUT=$('${nodePath}' "$HERE/merge-guard.mjs" "$HERE/guard-config.json")`,
-    'if [ $? -eq 0 ] && [ -n "$OUT" ]; then printf \'%s\\n\' "$OUT"; exit 0; fi',
+    'TMP=$(mktemp -d "${TMPDIR:-/tmp}/friday-guard.XXXXXX") || {',
+    `  echo "Friday's merge guard could not run, so this tool call is blocked." >&2`,
+    '  exit 2',
+    '}',
+    'NP=',
+    'WD=',
+    'cleanup() {',
+    '  if [ -n "$WD" ]; then kill "$WD" 2>/dev/null; fi',
+    '  if [ -n "$NP" ]; then kill -KILL "$NP" 2>/dev/null; fi',
+    '  rm -rf "$TMP"',
+    '}',
+    'trap cleanup EXIT',
+    "trap 'exit 2' HUP INT TERM",
+    'cat > "$TMP/in" || exit 2',
+    `'${nodePath}' "$HERE/merge-guard.mjs" "$HERE/guard-config.json" < "$TMP/in" > "$TMP/out" 2>/dev/null &`,
+    'NP=$!',
+    '(',
+    '  i=0',
+    `  while [ "$i" -lt ${deadlineSeconds} ]; do`,
+    '    sleep 1',
+    '    kill -0 "$NP" 2>/dev/null || exit 0',
+    '    i=$((i + 1))',
+    '  done',
+    '  kill -TERM "$NP" 2>/dev/null',
+    '  sleep 1',
+    '  kill -KILL "$NP" 2>/dev/null',
+    ') > /dev/null 2>&1 < /dev/null &',
+    'WD=$!',
+    'wait "$NP"',
+    'RC=$?',
+    'kill "$WD" 2>/dev/null',
+    'WD=',
+    'NP=',
+    'if [ "$RC" -eq 0 ]; then',
+    '  OUT=$(cat "$TMP/out")',
+    '  if [ -n "$OUT" ]; then printf \'%s\\n\' "$OUT"; exit 0; fi',
+    'fi',
+    'if [ "$RC" -eq 143 ] || [ "$RC" -eq 137 ]; then',
+    `  echo "Friday's merge guard did not answer in time, so this tool call is blocked." >&2`,
+    '  exit 2',
+    'fi',
     `echo "Friday's merge guard could not run, so this tool call is blocked." >&2`,
     'exit 2',
     '',
@@ -229,7 +272,7 @@ export async function validateRunFiles(dir: string, expected: RunFiles, opts: Va
   if (guardHash !== sha256(expected.files['merge-guard.mjs']))
     problems.push(`merge-guard.mjs hash ${guardHash} differs from the compiled guard`);
 
-  const nodeMatch = /^OUT=\$\('([^']+)' "\$HERE\/merge-guard\.mjs"/m.exec(actual['merge-guard.sh']);
+  const nodeMatch = /^'([^']+)' "\$HERE\/merge-guard\.mjs"/m.exec(actual['merge-guard.sh']);
   if (!nodeMatch) problems.push('merge-guard.sh does not name a node binary');
   else {
     const nodePath = nodeMatch[1] as string;

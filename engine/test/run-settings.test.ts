@@ -10,8 +10,11 @@ import {
   GuardSourceMissingError,
   RunSettingsInputError,
   RunSettingsInvalidError,
+  GUARD_DEADLINE_SECONDS,
+  GUARD_HOOK_TIMEOUT_SECONDS,
   renderRunFiles,
   validateRunFiles,
+  wrapperScript,
   writeRunSettings,
   type RunPermissionInput,
 } from '../src/permissions/index.js';
@@ -172,10 +175,7 @@ test('validateRunFiles collects every problem', async () => {
   s.permissions.allow.push('Bash', 'Bash(curl --foo)');
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(s));
   fs.writeFileSync(path.join(dir, 'guard-config.json'), '{}');
-  fs.writeFileSync(
-    path.join(dir, 'merge-guard.sh'),
-    '#!/bin/sh\nOUT=$(\'/nonexistent/node\' "$HERE/merge-guard.mjs")\n',
-  );
+  fs.writeFileSync(path.join(dir, 'merge-guard.sh'), '#!/bin/sh\n\'/nonexistent/node\' "$HERE/merge-guard.mjs"\n');
   await assert.rejects(validateRunFiles(dir, expected), (e: unknown) => {
     assert.ok(e instanceof RunSettingsInvalidError);
     const all = e.problems.join('\n');
@@ -354,4 +354,80 @@ test('every run refuses cross-session messaging in both profiles', async () => {
     assert.ok(s.permissions.deny.includes('SendMessage'), profile);
     assert.ok(s.permissions.deny.includes('ListAgents'), profile);
   }
+});
+
+function stubWrapper(root: string, nodeBody: string, deadline: number): string {
+  const node = path.join(root, 'stub-node');
+  fs.writeFileSync(node, `#!/bin/sh\n${nodeBody}\n`, { mode: 0o755 });
+  const file = path.join(root, 'wrapper.sh');
+  fs.writeFileSync(file, wrapperScript(node, deadline), { mode: 0o755 });
+  return file;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('the guard deadline is below the hook timeout', () => {
+  assert.ok(GUARD_DEADLINE_SECONDS < GUARD_HOOK_TIMEOUT_SECONDS);
+  const dir = path.join(tempRoot(), 'run');
+  const settings = JSON.parse(renderRunFiles(input(path.dirname(dir)), dir).files['settings.json']) as {
+    hooks: { PreToolUse: { hooks: { timeout: number }[] }[] };
+  };
+  assert.equal(settings.hooks.PreToolUse[0]?.hooks[0]?.timeout, GUARD_HOOK_TIMEOUT_SECONDS);
+  assert.ok(wrapperScript('/n').includes(`-lt ${GUARD_DEADLINE_SECONDS} ]`));
+});
+
+test('wrapper prints a quick answer from the guard and feeds it the hook input', async () => {
+  const root = tempRoot();
+  const file = stubWrapper(root, 'cat', 5);
+  const r = await runCommand('/bin/sh', [file], { input: '{"tool_name":"Bash"}' });
+  assert.deepEqual([r.code, r.stdout], [0, '{"tool_name":"Bash"}\n']);
+  assert.deepEqual(
+    fs.readdirSync(process.env['TMPDIR'] ?? '/tmp').filter((f) => f.startsWith('friday-guard.')),
+    [],
+  );
+});
+
+test('wrapper blocks and ends a guard that outlives the deadline', async () => {
+  const root = tempRoot();
+  const pidFile = path.join(root, 'pid');
+  const file = stubWrapper(root, `echo $$ > '${pidFile}'\nexec sleep 30`, 3);
+  const r = await runCommand('/bin/sh', [file], { input: '{}' });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /did not answer in time/);
+  assert.equal(alive(Number(fs.readFileSync(pidFile, 'utf8'))), false);
+});
+
+test('wrapper kills a guard that ignores the terminate signal', async () => {
+  const root = tempRoot();
+  const pidFile = path.join(root, 'pid');
+  const file = stubWrapper(root, `trap '' TERM\necho $$ > '${pidFile}'\nwhile :; do sleep 1; done`, 3);
+  const r = await runCommand('/bin/sh', [file], { input: '{}' });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /did not answer in time/);
+  assert.equal(alive(Number(fs.readFileSync(pidFile, 'utf8'))), false);
+});
+
+test('wrapper blocks when the guard exits non-zero or prints nothing', async () => {
+  const root = tempRoot();
+  const failing = await runCommand('/bin/sh', [stubWrapper(root, 'echo partial; exit 3', 5)], { input: '{}' });
+  assert.equal(failing.code, 2);
+  assert.match(failing.stderr, /could not run/);
+  assert.equal(failing.stdout, '');
+  const silent = await runCommand('/bin/sh', [stubWrapper(root, 'exit 0', 5)], { input: '{}' });
+  assert.equal(silent.code, 2);
+  assert.match(silent.stderr, /could not run/);
+});
+
+test('wrapper parses under sh and dash', async () => {
+  const file = path.join(tempRoot(), 'w.sh');
+  fs.writeFileSync(file, wrapperScript('/usr/bin/node'));
+  assert.equal((await runCommand('/bin/sh', ['-n', file])).code, 0);
+  if (fs.existsSync('/bin/dash')) assert.equal((await runCommand('/bin/dash', ['-n', file])).code, 0);
 });
