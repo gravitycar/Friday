@@ -1,3 +1,4 @@
+import AppKit
 import FridayKit
 import SwiftUI
 import os
@@ -24,8 +25,13 @@ struct MainWindowView: View {
         .frame(minWidth: 720, minHeight: 420)
         .background(
             WindowAccessor { window in
+                window.isRestorable = false
                 do {
-                    try WindowFrameMemory.attach(to: window)
+                    let target = try WindowFrameMemory.attach(
+                        to: window, screens: NSScreen.screens.map(\.visibleFrame))
+                    DispatchQueue.main.async {
+                        if window.frame != target { window.setFrame(target, display: true) }
+                    }
                 } catch {
                     Self.logger.fault("Window frame memory failed: \(String(describing: error))")
                 }
