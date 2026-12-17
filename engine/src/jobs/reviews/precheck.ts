@@ -39,6 +39,7 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
   const findings: Finding[] = [];
   const qualifying = new Set<string>();
   const staleItems: { task: TaskRecord; head: string }[] = [];
+  const dryItems: TaskRecord[] = [];
   const scanned = new Set<string>();
 
   for (const repo of ctx.repos) {
@@ -55,8 +56,12 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
       if (open?.status === 'in progress') continue;
       const item = openResultItem(ctx.store, ref);
       if (item !== null) {
-        if (item.headSha === listed.sha) continue;
-        staleItems.push({ task: item.task, head: listed.sha });
+        if (item.headSha === listed.sha) {
+          if (item.mode === 'live' || ctx.job.settings.mode !== 'live') continue;
+          dryItems.push(item.task);
+        } else {
+          staleItems.push({ task: item.task, head: listed.sha });
+        }
       }
       const last = ctx.store.handled.get('reviews', lastReviewedKey(ref))?.value ?? null;
       if (last === listed.sha) continue;
@@ -88,6 +93,12 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
     ctx.store.tasks.cancel(
       task.handle,
       `New commits landed (head ${head.slice(0, 8)}), so Friday cancelled this item and is reviewing the new head.`,
+    );
+  }
+  for (const task of dryItems) {
+    ctx.store.tasks.cancel(
+      task.handle,
+      'Friday is now posting reviews live, so it is reviewing this commit again for real.',
     );
   }
   for (const task of ctx.store.tasks.listOpen('reviews')) {

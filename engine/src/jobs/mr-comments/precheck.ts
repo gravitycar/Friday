@@ -10,12 +10,12 @@ const MR_GONE = 'The merge request is no longer open.';
 const NOTHING_WAITING =
   'No thread on this merge request waits on Friday any more: it was resolved, answered, or Mike replied.';
 
-function markerNote(value: string | null): { note: number; handle: string } | null {
+function markerNote(value: string | null): { note: number; handle: string; live: boolean } | null {
   if (value === null) return null;
-  const space = value.indexOf(' ');
-  if (space < 0) return null;
-  const note = Number(value.slice(0, space));
-  return Number.isInteger(note) ? { note, handle: value.slice(space + 1) } : null;
+  const parts = value.split(' ');
+  if (parts.length < 2) return null;
+  const note = Number(parts[0]);
+  return Number.isInteger(note) ? { note, handle: parts[1] ?? '', live: parts[2] === 'live' } : null;
 }
 
 function hasOpenChild(store: Store, handle: string): boolean {
@@ -52,6 +52,7 @@ export const mrCommentsPrecheck: Precheck = async (ctx) => {
       const take = waiting.filter((t) => {
         const marker = markerNote(ctx.store.handled.get('mr-comments', threadMarkerKey(ref, t.thread))?.value ?? null);
         if (marker === null || marker.note < t.waitingNote.id) return true;
+        if (!marker.live && ctx.job.settings.mode === 'live') return true;
         return open?.status === 'new' && marker.handle === open.handle;
       });
       if (take.length === 0) continue;
@@ -99,7 +100,7 @@ export const mrCommentsPrecheck: Precheck = async (ctx) => {
           c.store.handled.mark(
             'mr-comments',
             threadMarkerKey(r.finding.ref, t.thread),
-            `${t.waitingNote.id} ${r.task.handle}`,
+            `${t.waitingNote.id} ${r.task.handle}${c.job.settings.mode === 'live' ? ' live' : ''}`,
           );
         }
       }

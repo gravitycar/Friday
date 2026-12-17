@@ -16,7 +16,6 @@ import { pipelineGitLab } from './support/pipelines.js';
 const skip = builtEnginePresent() ? false : 'engine/dist is not built; run npm run build in engine/';
 
 const JOB_1 = 9001;
-const JOB_2 = 9002;
 
 describe('engine end to end on a temp root', { timeout: 300_000, skip }, () => {
   const { fake, state } = pipelineGitLab({
@@ -122,19 +121,15 @@ describe('engine end to end on a temp root', { timeout: 300_000, skip }, () => {
       return jobs.jobs.find((j) => j.key === 'pipelines')?.settings?.mode === 'live' ? true : undefined;
     });
 
-    const mr = await rig.addMr(6);
-    state.mrs.push({ iid: 6, sha: mr.sha });
-    state.pipelines[`${ION}!6`] = [{ id: 601, sha: mr.sha, status: 'failed' }];
-    state.jobs[601] = [{ id: JOB_2, name: 'lint', status: 'failed', failure_reason: 'runner_system_failure' }];
     rig.setScenarios([
       {
         steps: [
-          { call: 'add_note', args: { text: 'lint was an infrastructure failure; retried once.' } },
-          { call: 'retry_job', args: { job: JOB_2 } },
+          { call: 'add_note', args: { text: 'unit-tests was an infrastructure failure; retried once.' } },
+          { call: 'retry_job', args: { job: JOB_1 } },
           { call: 'add_note', args: { text: 'Retry sent.' } },
           {
             call: 'finish_task',
-            args: { status: 'needs feedback', notes: 'Retried lint. Mike should look if it fails again.' },
+            args: { status: 'needs feedback', notes: 'Retried unit-tests. Mike should look if it fails again.' },
           },
         ],
       },
@@ -151,15 +146,15 @@ describe('engine end to end on a temp root', { timeout: 300_000, skip }, () => {
     assert.equal(needs.items.length, 1);
     const row = needs.items[0];
     assert.ok(row);
-    assert.match(row.name, /ion!6/);
+    assert.match(row.name, /ion!5/);
     assert.equal(row.status, 'needs feedback');
-    assert.match(row.notes_first_line, /Pipeline 601 .* failed: lint \(runner_system_failure\)/);
+    assert.match(row.notes_first_line, /Pipeline 501 .* failed: unit-tests \(runner_system_failure\)/);
 
     const writes = fake.writes();
     assert.equal(writes.length, 1);
     assert.equal(writes[0]?.method, 'POST');
-    assert.match(writes[0]?.path ?? '', new RegExp(`^projects/metarouter%2Fion/jobs/${JOB_2}/retry$`));
-    assert.deepEqual(state.retried, [JOB_2]);
+    assert.match(writes[0]?.path ?? '', new RegExp(`^projects/metarouter%2Fion/jobs/${JOB_1}/retry$`));
+    assert.deepEqual(state.retried, [JOB_1]);
 
     const detail = await rig.waitUntil('the run to end', async () => {
       const d = await rig.call('tasks.get', { task: row.handle });
@@ -169,9 +164,9 @@ describe('engine end to end on a temp root', { timeout: 300_000, skip }, () => {
       detail.outward_actions.map((a) => `${a.action}:${a.result}`),
       ['retry_job:done'],
     );
-    assert.match(detail.notes, /lint was an infrastructure failure; retried once/);
+    assert.match(detail.notes, /unit-tests was an infrastructure failure; retried once/);
     assert.match(detail.notes, /Retry sent/);
-    assert.match(detail.notes, /Retried lint\. Mike should look/);
+    assert.match(detail.notes, /Retried unit-tests\. Mike should look/);
     assert.equal(rig.startedPids().length, 2);
     assert.equal((await rig.call('engine.status', {})).needs_me_count, 1);
 

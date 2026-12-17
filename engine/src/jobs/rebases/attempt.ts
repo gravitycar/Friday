@@ -1,3 +1,4 @@
+import { seenStored } from '../../scheduler/findings.js';
 import { parseMrRef } from '../../actions/refs.js';
 import { hasConflict, mergeStatusSettled, mrDetail } from '../../gitlab/queries.js';
 import { promptValues } from '../../runs/prompt.js';
@@ -72,7 +73,7 @@ export async function attemptRebases(
     store.tasks.markInProgress(t.handle);
     const values = promptValues(t);
     const lastSeen = values['last_seen_sha'] ?? '';
-    store.handled.mark('rebases', `seen:${t.ref}`, lastSeen);
+    store.handled.mark('rebases', `seen:${t.ref}`, seenStored(ctx.job.settings.mode, lastSeen));
     const mrRef = parseMrRef(t.ref);
     if (mrRef === null) throw new Error(`${t.ref} is not a merge request ref`);
     const fresh = await mrDetail(ctx.gitlab, mrRef.project, mrRef.iid);

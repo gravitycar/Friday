@@ -9,7 +9,7 @@ import { promptValues } from '../../runs/prompt.js';
 import { removeSnapshot } from '../../runs/job-snapshot.js';
 import type { Store } from '../../store/index.js';
 import { jobDefinition } from '../registry.js';
-import { APPROVAL_NAME, CHECK_NAME, lastReviewedKey, resultItemKey } from './markers.js';
+import { APPROVAL_NAME, CHECK_NAME, lastReviewedKey, resultItemKey, resultItemValue } from './markers.js';
 import {
   REVIEWER_PLUGIN_NAME,
   REVIEWER_SKILL,
@@ -109,7 +109,11 @@ export function reviewsRunHook(deps: ReviewsHookDeps): JobRunHook {
           created_by: 'job',
           status: 'needs feedback',
         });
-        store.handled.mark('reviews', resultItemKey(ref), `${item.handle} ${head}`);
+        store.handled.mark(
+          'reviews',
+          resultItemKey(ref),
+          resultItemValue(item.handle, head, live ? 'live' : 'dry-run'),
+        );
       };
 
       if (verdict === 'superseded') return Promise.resolve();

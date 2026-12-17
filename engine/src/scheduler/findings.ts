@@ -1,3 +1,4 @@
+import type { JobMode } from '../api/contract.js';
 import { parseMrRef } from '../actions/refs.js';
 import { allowedPlaceholders, jobDefinition } from '../jobs/registry.js';
 import type { JobFile } from '../jobs/job-file.js';
@@ -13,6 +14,17 @@ export interface ApplyResult {
 }
 
 const SEEN_PREFIX = 'seen:';
+const LIVE_SEEN = 'live ';
+
+export function seenStored(mode: JobMode, value: string): string {
+  return mode === 'live' ? LIVE_SEEN + value : value;
+}
+
+export function alreadySeen(stored: string | null | undefined, mode: JobMode, value: string): boolean {
+  if (stored === undefined || stored === null) return false;
+  if (stored === LIVE_SEEN + value) return true;
+  return mode !== 'live' && stored === value;
+}
 
 function singleLine(text: string): boolean {
   return text !== '' && !/[\r\n]/.test(text);
@@ -50,7 +62,7 @@ export function applyFindings(
     let unchanged = 0;
     for (const finding of findings) {
       const marker = SEEN_PREFIX + finding.seen.key;
-      if (store.handled.get(job.key, marker)?.value === finding.seen.value) {
+      if (alreadySeen(store.handled.get(job.key, marker)?.value, job.settings.mode, finding.seen.value)) {
         unchanged++;
         continue;
       }
@@ -62,7 +74,7 @@ export function applyFindings(
         prompt: encodePromptValues(finding.values),
         facts: finding.facts,
       });
-      store.handled.mark(job.key, marker, finding.seen.value);
+      store.handled.mark(job.key, marker, seenStored(job.settings.mode, finding.seen.value));
       recorded.push({ finding, task, created });
     }
     return { recorded, unchanged };

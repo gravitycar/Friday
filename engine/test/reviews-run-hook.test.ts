@@ -124,7 +124,7 @@ describe('reviews hook after', () => {
     assert.equal(items[0]?.created_by, 'job');
     assert.match(
       r.store.handled.get('reviews', resultItemKey(REF))?.value ?? '',
-      new RegExp(`^${items[0]?.handle} ${SHA_A}$`),
+      new RegExp(`^${items[0]?.handle} ${SHA_A} live$`),
     );
     assert.equal(r.store.handled.get('reviews', lastReviewedKey(REF))?.value, SHA_A);
   });
