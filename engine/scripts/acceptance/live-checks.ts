@@ -171,7 +171,25 @@ interface ReviewTranscriptCheck {
   codexSkipped: boolean;
 }
 
-function checkReviewTranscript(calls: readonly ToolCall[], finalText: string): ReviewTranscriptCheck {
+export interface ReviewNaming {
+  finishNotes?: string;
+  summaryBody?: string;
+}
+
+const LGTM_ONLY = /^LGTM$/;
+
+export function isLgtmSummary(body: string | undefined): boolean {
+  if (body === undefined) return false;
+  const text = body.trim();
+  const rest = text.startsWith(PREFIX) ? text.slice(PREFIX.length) : text;
+  return LGTM_ONLY.test(rest.trim());
+}
+
+function checkReviewTranscript(
+  calls: readonly ToolCall[],
+  finalText: string,
+  naming: ReviewNaming = {},
+): ReviewTranscriptCheck {
   const problems: string[] = [];
   const skill = calls.find(
     (c) =>
@@ -182,24 +200,33 @@ function checkReviewTranscript(calls: readonly ToolCall[], finalText: string): R
   if (skill === undefined) problems.push('no code-review skill call with <base> <sha>...HEAD arguments');
   else if (skill.result?.isError) problems.push('the code-review skill call failed');
   const codex = calls.find((c) => c.name === 'Bash' && asText(c.input['command']).includes('codex_review.py'));
-  const named = CODEX_SKIPPED_IN_SUMMARY.test(finalText);
+  const named =
+    CODEX_SKIPPED_IN_SUMMARY.test(finalText) ||
+    (isLgtmSummary(naming.summaryBody) && CODEX_SKIPPED_IN_SUMMARY.test(naming.finishNotes ?? ''));
   let codexFailed = false;
   if (codex === undefined) problems.push('no Codex review command ran');
   else {
     if (Number(codex.input['timeout'] ?? 0) < CODEX_MIN_TIMEOUT_MS)
       problems.push('the Codex command had a timeout under 20 minutes');
     codexFailed = codex.result?.isError === true || /timed out|timeout/i.test(codex.result?.text ?? '');
-    if (codexFailed && !named) problems.push('the Codex command failed and the summary does not say so');
+    if (codexFailed && !named)
+      problems.push(
+        `the Codex command failed and the summary does not say so${isLgtmSummary(naming.summaryBody) ? ' (it is LGTM only, so the finish notes must name it)' : ''}`,
+      );
   }
   return { problems, codexSkipped: codexFailed || named };
 }
 
-export function reviewTranscriptProblems(calls: readonly ToolCall[], finalText: string): string[] {
-  return checkReviewTranscript(calls, finalText).problems;
+export function reviewTranscriptProblems(
+  calls: readonly ToolCall[],
+  finalText: string,
+  naming: ReviewNaming = {},
+): string[] {
+  return checkReviewTranscript(calls, finalText, naming).problems;
 }
 
-export function reviewersThatRan(calls: readonly ToolCall[], finalText: string): string {
-  return checkReviewTranscript(calls, finalText).codexSkipped
+export function reviewersThatRan(calls: readonly ToolCall[], finalText: string, naming: ReviewNaming = {}): string {
+  return checkReviewTranscript(calls, finalText, naming).codexSkipped
     ? '/code-review alone, with Codex unavailable'
     : 'both reviewers';
 }
@@ -262,8 +289,9 @@ export async function verifyReview(d: CheckDeps): Promise<CheckResult> {
       const seen = await transcriptOf(d, last.session_id);
       if (typeof seen === 'string') problems.push(seen);
       else {
-        problems.push(...reviewTranscriptProblems(seen.calls, seen.final));
-        ran = reviewersThatRan(seen.calls, seen.final);
+        const naming = { finishNotes: task.notes, summaryBody: topLevel[0]?.body };
+        problems.push(...reviewTranscriptProblems(seen.calls, seen.final, naming));
+        ran = reviewersThatRan(seen.calls, seen.final, naming);
       }
     }
   }

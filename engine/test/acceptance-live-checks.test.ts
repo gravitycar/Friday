@@ -12,6 +12,8 @@ import { SCENARIOS } from '../scripts/friday-tests/scenarios.js';
 import type { SeededMr } from '../scripts/friday-tests/seed.js';
 import {
   findSessionFile,
+  PREFIX,
+  isLgtmSummary,
   reviewTranscriptProblems,
   reviewersThatRan,
   sqliteEngineReader,
@@ -310,6 +312,31 @@ describe('review transcript problems', () => {
     const text = 'Codex was skipped: its usage limit was reached.';
     assert.deepEqual(reviewTranscriptProblems(c, text), []);
     assert.match(reviewersThatRan(c, text), /\/code-review alone/);
+  });
+
+  it('accepts a failed Codex call named only in the finish notes when the summary is exactly LGTM', async () => {
+    const c = await callsOf([...skillCall, ...codexCall(1_200_000, true)]);
+    const naming = {
+      finishNotes: 'Verdict: ready for approval\nCodex was skipped: usage limit.',
+      summaryBody: `${PREFIX}\n\nLGTM`,
+    };
+    assert.deepEqual(reviewTranscriptProblems(c, 'done', naming), []);
+    assert.match(reviewersThatRan(c, 'done', naming), /\/code-review alone/);
+  });
+
+  it('still fails a failed Codex call named nowhere, or named in the notes of a longer summary', async () => {
+    const c = await callsOf([...skillCall, ...codexCall(1_200_000, true)]);
+    const lgtm = { finishNotes: 'Verdict: ready for approval', summaryBody: `${PREFIX}\n\nLGTM` };
+    assert.ok(reviewTranscriptProblems(c, 'done', lgtm).some((p) => /finish notes must name it/.test(p)));
+    const long = { finishNotes: 'Codex was skipped.', summaryBody: `${PREFIX}\n\nLooks fine overall.` };
+    assert.ok(reviewTranscriptProblems(c, 'done', long).some((p) => /summary does not say so/.test(p)));
+  });
+
+  it('recognises an LGTM-only summary', () => {
+    assert.equal(isLgtmSummary(`${PREFIX}\n\nLGTM`), true);
+    assert.equal(isLgtmSummary('LGTM\n'), true);
+    assert.equal(isLgtmSummary(`${PREFIX}\n\nLGTM, but see the notes`), false);
+    assert.equal(isLgtmSummary(undefined), false);
   });
 
   it('fails a failed Codex call when the summary is silent about it', async () => {
