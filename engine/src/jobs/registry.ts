@@ -87,6 +87,10 @@ export const JOB_REGISTRY: Readonly<Record<JobKey, JobDefinition>> = {
       },
       { name: 'base_sha', description: "Merge base the merge request's diff starts from" },
       { name: 'target_branch', description: 'Target branch' },
+      {
+        name: 'review_scope',
+        description: '"full" for a code review with posting, "comments" to only re-judge other reviewers\' threads',
+      },
       { name: 'review_commands', description: 'The exact reviewer-skill command lines, filled in at run start' },
     ],
     options: {

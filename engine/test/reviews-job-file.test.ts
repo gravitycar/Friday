@@ -50,6 +50,7 @@ describe('the shipped reviews job file', () => {
         last_reviewed_sha: 'none',
         base_sha: 'b'.repeat(40),
         target_branch: 'master',
+        review_scope: 'full',
         review_commands: '       python3 /s/scripts/review_diff.py --repo-path . --mr 5',
       },
     });
@@ -59,6 +60,9 @@ describe('the shipped reviews job file', () => {
       'post_mr_comment',
       'finish_task',
       'Verdict: ready for approval',
+      "Verdict: waiting on other reviewers' comments",
+      'Judge the other reviewers',
+      'This run\'s scope is "full"',
       'python3 /s/scripts/review_diff.py',
       `high ${'b'.repeat(40)}...HEAD`,
     ])

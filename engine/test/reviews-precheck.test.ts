@@ -26,6 +26,7 @@ describe('reviewsPrecheck', () => {
       last_reviewed_sha: 'none',
       base_sha: BASE,
       target_branch: 'master',
+      review_scope: 'full',
     });
     assert.deepEqual(f?.seen, { key: REF, value: SHA_A });
     const own = new Set(jobDefinition('reviews').placeholders.map((p) => p.name));

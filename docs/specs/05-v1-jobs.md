@@ -1,7 +1,7 @@
 # Friday Specification: Version 1 Jobs
 
 ## Document Metadata
-- **Version**: 0.1.2
+- **Version**: 0.1.3
 - **Author**: Mike Andersen
 - **Created**: 2026-12-13
 - **Status**: Draft
@@ -35,7 +35,9 @@ Friday reviews MRs where Mike is an assigned reviewer, and posts the review in M
 - **FR-7**: When a review is not the first one on an MR, it covers the commits since Friday's last review, and it reads earlier threads so it does not repeat settled points.
 - **FR-7a**: Before posting, every review reads all existing comments on the MR, by anyone. It never posts a finding that someone has already raised, even in other words or on a nearby line; it may add to such a point only in its summary, which counts the findings it dropped for this reason.
 - **FR-8**: The agent posts each finding with `post_review_note` on its diff line, and one summary with `post_mr_comment`.
-- **FR-9**: When the review finds no blocking issue, the task closes as `done-auto`, and a new item "Ready for your approval: <MR>" enters "Friday Needs Me". Friday never approves.
+- **FR-8a**: A review recommends approval only when it finds nothing blocking and every thread started by someone other than the MR author is addressed (D-44). These threads come from colleagues, bots and Mike's own manual comments; pure praise, FYI threads that need no answer, and Friday's own notes are left out. A thread is addressed when the MR author, or another reviewer who settles it, gave a real answer (an explanation, a reasoned disagreement, or an agreed follow-up such as a linked story), or when a later commit changed the commented code in a way that deals with the point. A bare acknowledgement with no change does not count. GitLab's resolved flag is ignored. The review ends with one of four verdicts. "Changes needed" wins over everything. When nothing blocks but a thread is not addressed, the verdict is "waiting on other reviewers' comments": the engine raises no approval item, the verdict note lists each unaddressed thread, and the summary says how many there are. "Ready for approval" needs every thread addressed.
+- **FR-8b**: Friday rechecks the comments, not the code. For an MR at the same head that is waiting, or that has an open approval item, the precheck compares the MR's discussions (the notes that are not system notes or Friday's own) with the ones the last run judged. When they changed, it starts a comments-only run: the agent runs no reviewer, posts nothing on the MR, and only re-judges the threads. It ends with "ready for approval" (the engine raises the item) or "waiting on other reviewers' comments" (the engine cancels any open approval item, with a note that the new comments need answers first). A comments-only run uses `sonnet` with a $1 budget. A new head always gets a full review, which clears the waiting state.
+- **FR-9**: When the review finds no blocking issue and every other reviewer's thread is addressed (FR-8a), the task closes as `done-auto`, and a new item "Ready for your approval: <MR>" enters "Friday Needs Me". Friday never approves.
 - **FR-10**: When the review judges the MR fundamentally flawed, or has too many problems to fix, the agent posts nothing. It escalates with its findings, and Mike decides what to post.
 
 ## MR Comments
@@ -116,3 +118,5 @@ Friday keeps Mike's MRs current with their target branches.
 |---------|------|--------|---------|
 | 0.1.0 | 2026-12-13 | Mike Andersen | Initial draft |
 | 0.1.1 | 2026-12-17 | Mike Andersen | Codex is optional in Reviews (D-43) |
+| 0.1.2 | 2026-12-17 | Mike Andersen | Reviews read every existing comment before posting (FR-7a) |
+| 0.1.3 | 2026-12-18 | Mike Andersen | Reviews recommend approval only when other reviewers' comments are addressed, with a comments-only recheck (D-44) |

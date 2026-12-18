@@ -31,8 +31,16 @@ export interface ReviewMr {
   noDiffRefs?: boolean;
 }
 
+export interface ReviewNote {
+  id: number;
+  updated_at?: string;
+  system?: boolean;
+  body?: string;
+}
+
 export interface ReviewGitLabState {
   mrs: ReviewMr[];
+  notes: Record<number, ReviewNote[]>;
   mergeBases: Record<string, string | 404>;
   failProject?: string;
 }
@@ -42,7 +50,7 @@ const user = (id: number): { id: number; username: string } => ({ id, username: 
 export function reviewGitLab(
   init: { mrs?: ReviewMr[]; mergeBases?: Record<string, string | 404>; failProject?: string } = {},
 ): { fake: FakeGitLab; state: ReviewGitLabState } {
-  const state: ReviewGitLabState = { mrs: init.mrs ?? [], mergeBases: init.mergeBases ?? {} };
+  const state: ReviewGitLabState = { mrs: init.mrs ?? [], notes: {}, mergeBases: init.mergeBases ?? {} };
   if (init.failProject !== undefined) state.failProject = init.failProject;
   const projectOf = (p: string): string => decodeURIComponent(/^projects\/([^/]+)\//.exec(p)?.[1] ?? '');
   const body = (project: string, m: ReviewMr): Record<string, unknown> => ({
@@ -87,6 +95,28 @@ export function reviewGitLab(
         const iid = Number(/merge_requests\/(\d+)$/.exec(req.path)?.[1]);
         const m = state.mrs.find((x) => (x.project ?? ION) === project && x.iid === iid);
         return m ? body(project, m) : FakeGitLab.reply(404, { message: '404 Not found' });
+      },
+    ],
+    [
+      'GET ^projects/[^/]+/merge_requests/\\d+/discussions$',
+      (req) => {
+        const iid = Number(/merge_requests\/(\d+)\/discussions$/.exec(req.path)?.[1]);
+        return (state.notes[iid] ?? []).map((n) => ({
+          id: `d${n.id}`,
+          individual_note: true,
+          notes: [
+            {
+              id: n.id,
+              type: null,
+              body: n.body ?? 'a comment',
+              author: user(3),
+              created_at: '2026-12-14T10:00:00Z',
+              updated_at: n.updated_at ?? '2026-12-14T10:00:00Z',
+              system: n.system ?? false,
+              resolvable: true,
+            },
+          ],
+        }));
       },
     ],
     [

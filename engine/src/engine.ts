@@ -281,6 +281,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
                     log: log.child('reviews'),
                     findSkill: () => findReviewerSkill(),
                     tools: () => resolveReviewerTools(),
+                    gitlab: gitlab.reader(),
                   }),
                 },
               }),

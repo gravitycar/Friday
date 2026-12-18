@@ -51,6 +51,8 @@ export interface RunExtras {
   promptValues?: Readonly<Record<string, string>>;
   pathDirs?: readonly string[];
   env?: Readonly<Record<string, string>>;
+  model?: string;
+  budgetUsd?: number;
 }
 
 export interface MacRunRequest {
@@ -197,8 +199,8 @@ export class MacRunLauncher {
           settingsPath: written.settingsPath,
           mcpConfigPath: mcpPath,
           pluginDirs: [snap.dir, ...(extras.plugins ?? []).map((p) => p.dir)],
-          model: job.settings.model,
-          budgetUsd: job.settings.budget_usd,
+          model: extras.model ?? job.settings.model,
+          budgetUsd: extras.budgetUsd ?? job.settings.budget_usd,
           sessionName: `friday-${task.job}-${task.handle.replace(/_/g, '-')}`,
         });
       } catch (e) {
@@ -237,7 +239,7 @@ export class MacRunLauncher {
         reported: revoked?.reported ?? false,
         initProblems,
         stopReason,
-        budgetUsd: job.settings.budget_usd,
+        budgetUsd: extras.budgetUsd ?? job.settings.budget_usd,
         timeoutMs,
         stderrTail: tail.join('\n').slice(-500),
       };

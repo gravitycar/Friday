@@ -6,7 +6,8 @@ import type { GitLabUser, MR } from '../../gitlab/types.js';
 import type { Finding, Precheck } from '../../scheduler/types.js';
 import type { RepoConfig } from '../../settings/engine-settings.js';
 import type { TaskRecord } from '../../store/index.js';
-import { lastReviewedKey, openResultItem } from './markers.js';
+import { fetchDiscussionsFingerprint } from './discussions.js';
+import { commentsSeenKey, lastReviewedKey, openResultItem, readCommentWatch, type ResultItem } from './markers.js';
 
 export function qualifies(mr: MR, me: GitLabUser, repo: RepoConfig): boolean {
   if (mr.state !== 'opened' || mr.draft) return false;
@@ -40,6 +41,7 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
   const qualifying = new Set<string>();
   const staleItems: { task: TaskRecord; head: string }[] = [];
   const dryItems: TaskRecord[] = [];
+  const commentItems: TaskRecord[] = [];
   const scanned = new Set<string>();
 
   for (const repo of ctx.repos) {
@@ -55,14 +57,48 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
       const open = ctx.store.tasks.openFor('reviews', ref);
       if (open?.status === 'in progress') continue;
       const item = openResultItem(ctx.store, ref);
+      let current: ResultItem | null = null;
       if (item !== null) {
         if (item.headSha === listed.sha) {
-          if (item.mode === 'live' || ctx.job.settings.mode !== 'live') continue;
-          dryItems.push(item.task);
+          if (item.mode === 'live' || ctx.job.settings.mode !== 'live') current = item;
+          else dryItems.push(item.task);
         } else {
           staleItems.push({ task: item.task, head: listed.sha });
         }
       }
+      const watch = readCommentWatch(ctx.store, ref);
+      if (
+        watch !== null &&
+        watch.headSha === listed.sha &&
+        (watch.mode === 'live' || ctx.job.settings.mode !== 'live') &&
+        (watch.state === 'waiting' || current !== null)
+      ) {
+        const fingerprint = await fetchDiscussionsFingerprint(ctx.gitlab, repo.project, listed.iid);
+        if (fingerprint !== watch.fingerprint) {
+          const detail = await mrDetail(ctx.gitlab, repo.project, listed.iid);
+          if (detail.diff_refs !== null && detail.diff_refs.head_sha === detail.sha && detail.sha === watch.headSha) {
+            const short = detail.sha.slice(0, 8);
+            if (current !== null) commentItems.push(current.task);
+            findings.push({
+              ref,
+              subject: detail.title.trim() || 'merge request',
+              description: `Recheck of the other reviewers' comments on "${detail.title}" at ${short}, by ${detail.author.username}.`,
+              facts: `Comments changed at head ${short}; Friday re-judges whether the other reviewers' threads are addressed. ${detail.web_url}`,
+              values: {
+                mr_url: detail.web_url,
+                head_sha: detail.sha,
+                last_reviewed_sha: 'none',
+                base_sha: detail.diff_refs.base_sha,
+                target_branch: detail.target_branch,
+                review_scope: 'comments',
+              },
+              seen: { key: commentsSeenKey(ref), value: `${detail.sha}:comments:${fingerprint}` },
+            });
+            continue;
+          }
+        }
+      }
+      if (current !== null) continue;
       const last = ctx.store.handled.get('reviews', lastReviewedKey(ref))?.value ?? null;
       if (last === listed.sha) continue;
       const detail = await mrDetail(ctx.gitlab, repo.project, listed.iid);
@@ -83,6 +119,7 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
           last_reviewed_sha: base,
           base_sha: detail.diff_refs.base_sha,
           target_branch: detail.target_branch,
+          review_scope: 'full',
         },
         seen: { key: ref, value: detail.sha },
       });
@@ -93,6 +130,12 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
     ctx.store.tasks.cancel(
       task.handle,
       `New commits landed (head ${head.slice(0, 8)}), so Friday cancelled this item and is reviewing the new head.`,
+    );
+  }
+  for (const task of commentItems) {
+    ctx.store.tasks.cancel(
+      task.handle,
+      "New comments arrived on the merge request, so Friday cancelled this item and is checking whether the other reviewers' comments are addressed.",
     );
   }
   for (const task of dryItems) {
