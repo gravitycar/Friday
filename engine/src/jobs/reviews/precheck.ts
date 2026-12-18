@@ -6,8 +6,17 @@ import type { GitLabUser, MR } from '../../gitlab/types.js';
 import type { Finding, Precheck } from '../../scheduler/types.js';
 import type { RepoConfig } from '../../settings/engine-settings.js';
 import type { TaskRecord } from '../../store/index.js';
+import { alreadySeen } from '../../scheduler/findings.js';
 import { fetchDiscussionsFingerprint } from './discussions.js';
-import { commentsSeenKey, lastReviewedKey, openResultItem, readCommentWatch, type ResultItem } from './markers.js';
+import {
+  commentWatchKey,
+  commentWatchValue,
+  commentsSeenKey,
+  lastReviewedKey,
+  openResultItem,
+  readCommentWatch,
+  type ResultItem,
+} from './markers.js';
 
 export function qualifies(mr: MR, me: GitLabUser, repo: RepoConfig): boolean {
   if (mr.state !== 'opened' || mr.draft) return false;
@@ -67,34 +76,48 @@ export const reviewsPrecheck: Precheck = async (ctx) => {
         }
       }
       const watch = readCommentWatch(ctx.store, ref);
+      const busy = open !== undefined && open.handle !== current?.task.handle;
       if (
         watch !== null &&
+        !busy &&
         watch.headSha === listed.sha &&
         (watch.mode === 'live' || ctx.job.settings.mode !== 'live') &&
         (watch.state === 'waiting' || current !== null)
       ) {
         const fingerprint = await fetchDiscussionsFingerprint(ctx.gitlab, repo.project, listed.iid);
         if (fingerprint !== watch.fingerprint) {
-          const detail = await mrDetail(ctx.gitlab, repo.project, listed.iid);
-          if (detail.diff_refs !== null && detail.diff_refs.head_sha === detail.sha && detail.sha === watch.headSha) {
-            const short = detail.sha.slice(0, 8);
-            if (current !== null) commentItems.push(current.task);
-            findings.push({
-              ref,
-              subject: detail.title.trim() || 'merge request',
-              description: `Recheck of the other reviewers' comments on "${detail.title}" at ${short}, by ${detail.author.username}.`,
-              facts: `Comments changed at head ${short}; Friday re-judges whether the other reviewers' threads are addressed. ${detail.web_url}`,
-              values: {
-                mr_url: detail.web_url,
-                head_sha: detail.sha,
-                last_reviewed_sha: 'none',
-                base_sha: detail.diff_refs.base_sha,
-                target_branch: detail.target_branch,
-                review_scope: 'comments',
-              },
-              seen: { key: commentsSeenKey(ref), value: `${detail.sha}:comments:${fingerprint}` },
-            });
-            continue;
+          const seenValue = `${watch.headSha}:comments:${fingerprint}`;
+          const stored = ctx.store.handled.get('reviews', `seen:${commentsSeenKey(ref)}`)?.value;
+          if (alreadySeen(stored, ctx.job.settings.mode, seenValue)) {
+            ctx.store.handled.mark(
+              'reviews',
+              commentWatchKey(ref),
+              commentWatchValue(watch.state, watch.headSha, fingerprint, watch.mode),
+            );
+            ctx.log.info(`${ref}: the recheck of these comments already ran or failed, so Friday watches from here`);
+          } else {
+            const detail = await mrDetail(ctx.gitlab, repo.project, listed.iid);
+            if (detail.diff_refs !== null && detail.diff_refs.head_sha === detail.sha && detail.sha === watch.headSha) {
+              const short = detail.sha.slice(0, 8);
+              const lastSha = ctx.store.handled.get('reviews', lastReviewedKey(ref))?.value ?? null;
+              if (current !== null) commentItems.push(current.task);
+              findings.push({
+                ref,
+                subject: detail.title.trim() || 'merge request',
+                description: `Recheck of the other reviewers' comments on "${detail.title}" at ${short}, by ${detail.author.username}.`,
+                facts: `Comments changed at head ${short}; Friday re-judges whether the other reviewers' threads are addressed. ${detail.web_url}`,
+                values: {
+                  mr_url: detail.web_url,
+                  head_sha: detail.sha,
+                  last_reviewed_sha: await reviewBase(ctx.gitlab, repo.project, lastSha, detail.sha),
+                  base_sha: detail.diff_refs.base_sha,
+                  target_branch: detail.target_branch,
+                  review_scope: 'comments',
+                },
+                seen: { key: commentsSeenKey(ref), value: seenValue },
+              });
+              continue;
+            }
           }
         }
       }

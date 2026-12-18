@@ -58,7 +58,7 @@ async function rig(mode: 'live' | 'dry-run' = 'live') {
     created_by: 'job',
     prompt: encodePromptValues({ head_sha: SHA_A, mr_url: 'https://x/mr/5' }),
   });
-  const job = loadReviewsJob(mode === 'live' ? 'live' : undefined);
+  const job = loadReviewsJob(mode);
   const req = (): HostRunRequest => ({
     task: store.tasks.get(task.handle),
     job,

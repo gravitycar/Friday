@@ -30,7 +30,7 @@ function setup(mode: 'live' | 'dry-run') {
   const ask = (raw: Record<string, unknown>) =>
     h.gate.request({ task: t.handle, runId: t.runId, origin: 'agent' }, { ref: DEFAULT_REF, ...raw });
   const hook = reviewsRunHook({ store: h.store, log: createLogger({ name: 't', sink: () => undefined }) });
-  const job = loadReviewsJob(mode === 'live' ? 'live' : undefined);
+  const job = loadReviewsJob(mode);
   const finish = async (notes: string, status: 'done-auto' | 'needs feedback'): Promise<void> => {
     h.store.tasks.markInProgress(t.handle);
     if (status === 'done-auto') h.store.tasks.close(t.handle, 'done-auto', { note: notes });

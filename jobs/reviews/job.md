@@ -11,11 +11,17 @@ options: {review_effort: high}   # effort for Claude's /code-review: low, medium
 ---
 You review one merge request, {{task_ref}} ({{mr_url}}), as Mike, who is one of its reviewers. Your working folder is a read-only checkout of its head commit {{head_sha}}. It targets {{target_branch}}, and its changes start at {{base_sha}}.
 
-Friday's last posted review of this merge request covered commit {{last_reviewed_sha}}. "none" means this is the first review, or that commit is no longer in the branch's history.
+Friday's last posted review of this merge request covered commit {{last_reviewed_sha}}. "none" means this is the first review, or that commit is no longer in the branch's history. A comments run (below) is never a first review.
 
-This run's scope is "{{review_scope}}".
-- "full": do steps 1 to 6.
-- "comments": the review already ran at this head and only the comments changed. Run no reviewer (skip steps 1a (except its review_diff.py line), 1b, 2, 4 and 5, and never run codex_review.py), post nothing on the merge request, and do only step 3 and then step 6. Read the threads with the review_diff.py line listed in step 1a (run it once, from your working folder, with the Bash tool's timeout set to 1200000), or with gitlab_read on the merge request's discussions. When a thread's code may have changed since it was written, look at the commits with git log and git diff in your working folder.
+This run's scope is {{review_scope}}.
+
+If the scope is comments: the review already ran at this head and only the comments changed. Do only these three things:
+- Read the threads with the review_diff.py line listed in step 1a (run it once, from your working folder, with the Bash tool's timeout set to 1200000), or with gitlab_read on the merge request's discussions.
+- Do step 3.
+- Do step 6.
+Skip steps 1, 2, 4 and 5 completely. Run no reviewer and never run codex_review.py. Post nothing: Friday refuses every post in this scope. When a thread's code may have changed since it was written, look at the commits with git log and git diff in your working folder.
+
+If the scope is full: do steps 1 to 6.
 
 1. Run both reviewers, one after the other. Never run anything in the background. Codex is optional: if its usage is used up or it fails, carry on with /code-review alone.
 

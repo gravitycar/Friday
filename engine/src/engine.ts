@@ -32,6 +32,7 @@ import {
 } from './handback/index.js';
 import { createLogger } from './log.js';
 import { EngineControls } from './queue/controls.js';
+import { reviewsChecks } from './jobs/reviews/checks.js';
 import { reviewsRunHook } from './jobs/reviews/run-hook.js';
 import { findReviewerSkill } from './jobs/reviews/reviewer-skill.js';
 import { resolveReviewerTools } from './jobs/reviews/tools.js';
@@ -206,6 +207,7 @@ export async function startEngine(opts: EngineOptions = {}): Promise<EngineHandl
       checks: {
         pipelines: { retry_job: pipelinesRetryCheck(() => jobs.job('pipelines')) },
         'mr-comments': mrCommentsChecks,
+        reviews: reviewsChecks,
         rebases: rebasesChecks,
       },
       ...(opts.settingsLoader === undefined ? {} : { settings: opts.settingsLoader }),

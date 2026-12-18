@@ -132,11 +132,31 @@ export function reviewGitLab(
   return { fake: new FakeGitLab(routes, { unmatched: 'throw' }), state };
 }
 
-export function loadReviewsJob(mode?: 'live'): JobFile {
-  let text = readFileSync(REVIEWS_JOB_FILE, 'utf8');
-  if (mode === 'live') text = text.replace('mode: dry-run', 'mode: live');
+export function loadShippedReviewsJob(): JobFile {
+  const text = readFileSync(REVIEWS_JOB_FILE, 'utf8');
   const result = parseJobFile('reviews', text, { folder: path.dirname(REVIEWS_JOB_FILE), file: REVIEWS_JOB_FILE });
   if (!result.ok) throw new Error(`reviews job.md does not parse: ${JSON.stringify(result.problems)}`);
+  return result.job;
+}
+
+export function loadReviewsJob(mode: 'live' | 'dry-run' = 'dry-run'): JobFile {
+  const text = [
+    '---',
+    'name: Reviews',
+    'enabled: true',
+    `mode: ${mode}`,
+    'schedule: "*/30 7-17 * * 1-5"',
+    'timezone: America/Los_Angeles',
+    'model: opus',
+    'budget_usd: 5',
+    'options: {review_effort: high}',
+    '---',
+    'Review {{task_ref}} ({{mr_url}}) at {{head_sha}}, scope {{review_scope}}, last {{last_reviewed_sha}}.',
+    '',
+  ].join('\n');
+  const file = path.join(REPO_ROOT, 'fixtures', 'reviews', 'job.md');
+  const result = parseJobFile('reviews', text, { folder: path.dirname(file), file });
+  if (!result.ok) throw new Error(`the reviews fixture job does not parse: ${JSON.stringify(result.problems)}`);
   return result.job;
 }
 

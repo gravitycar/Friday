@@ -11,6 +11,7 @@ import {
   readCommentWatch,
   resultItemKey,
 } from '../src/jobs/reviews/markers.js';
+import { COMMENTS_POST_REFUSAL, reviewsChecks } from '../src/jobs/reviews/checks.js';
 import { reviewsPrecheck } from '../src/jobs/reviews/precheck.js';
 import { findReviewerSkill } from '../src/jobs/reviews/reviewer-skill.js';
 import { parseVerdict, reviewsRunHook } from '../src/jobs/reviews/run-hook.js';
@@ -24,6 +25,7 @@ import type { Store } from '../src/store/index.js';
 import { ION, SHA_A, SHA_B, fakePluginInstall, loadReviewsJob, reviewGitLab, reviewsCtx } from './support/reviews.js';
 import { restoreRoot, tempRoot } from './support/temp-root.js';
 import { testStore } from './support/store.js';
+import { DEFAULT_REF, HEAD_SHA, testGate } from './support/gate.js';
 import type { Discussion } from '../src/gitlab/types.js';
 
 afterEach(restoreRoot);
@@ -44,8 +46,7 @@ function rig(init: { mode?: 'live' | 'dry-run'; notes?: number; sha?: string } =
   state.notes[5] = Array.from({ length: init.notes ?? 1 }, (_, i) => ({ id: i + 1 }));
   const c = reviewsCtx({ fake });
   const mode = init.mode ?? 'live';
-  const ctx = { ...c.ctx, job: loadReviewsJob(mode === 'live' ? 'live' : undefined) };
-  if (mode === 'dry-run') ctx.job.settings.mode = 'dry-run';
+  const ctx = { ...c.ctx, job: loadReviewsJob(mode) };
   return { ...c, ctx, state, fake, mode };
 }
 
@@ -247,8 +248,7 @@ async function hookRig(init: { scope?: 'full' | 'comments'; mode?: 'live' | 'dry
     }),
   });
   const mode = init.mode ?? 'live';
-  const job = loadReviewsJob(mode === 'live' ? 'live' : undefined);
-  job.settings.mode = mode;
+  const job = loadReviewsJob(mode);
   const req = (): HostRunRequest => ({
     task: store.tasks.get(task.handle),
     job,
@@ -369,5 +369,101 @@ describe('comments recheck in the run hook', () => {
     await r.run(WAITING_NOTES);
     assert.equal(readCommentWatch(r.store, REF)?.mode, 'dry-run');
     assert.equal(r.store.handled.get('reviews', lastReviewedKey(REF)), undefined);
+  });
+});
+
+describe('comments recheck guards', () => {
+  it('refuses both posts of a comments-scope task and records the refusal', async () => {
+    const h = testGate({ checks: { reviews: reviewsChecks } });
+    const t = h.task('reviews', DEFAULT_REF, { prompt: encodePromptValues({ review_scope: 'comments' }) });
+    for (const request of [
+      { action: 'post_mr_comment', ref: DEFAULT_REF, body: 'summary' },
+      { action: 'post_review_note', ref: DEFAULT_REF, head_sha: HEAD_SHA, file: 'a.ts', new_line: 1, body: 'x' },
+    ] as const) {
+      const out = await h.gate.request({ task: t.handle, runId: t.runId, origin: 'agent' }, request);
+      assert.equal(out.result, 'refused');
+      assert.equal(out.reason, COMMENTS_POST_REFUSAL);
+    }
+    assert.equal(h.fake.writes().length, 0);
+    assert.deepEqual(
+      h.store.actions.forTask(t.handle).map((a) => `${a.action}:${a.result}`),
+      ['post_mr_comment:refused', 'post_review_note:refused'],
+    );
+  });
+
+  it('lets a full-scope task post', async () => {
+    const h = testGate({ checks: { reviews: reviewsChecks } });
+    const t = h.task('reviews', DEFAULT_REF, { prompt: encodePromptValues({ review_scope: 'full' }) });
+    const out = await h.gate.request(
+      { task: t.handle, runId: t.runId, origin: 'agent' },
+      { action: 'post_mr_comment', ref: DEFAULT_REF, body: 'summary' },
+    );
+    assert.equal(out.result, 'done');
+  });
+
+  it('lists only the review_diff.py line for a comments run and all lines for a full run', async () => {
+    const comments = await hookRig({ scope: 'comments' });
+    const c = await comments.hook.prepare?.(comments.req());
+    const commentLines = (c?.extras.promptValues?.['review_commands'] ?? '').split('\n').map((l) => l.trim());
+    assert.equal(commentLines.length, 1);
+    assert.match(commentLines[0] ?? '', /review_diff\.py/);
+    await c?.dispose();
+    const full = await hookRig();
+    const f = await full.hook.prepare?.(full.req());
+    assert.equal((f?.extras.promptValues?.['review_commands'] ?? '').split('\n').length, 4);
+    await f?.dispose();
+  });
+
+  it('passes the real last-reviewed commit to a comments finding', async () => {
+    const r = rig({ notes: 2 });
+    r.store.handled.mark('reviews', lastReviewedKey(REF), SHA_A);
+    watch(r.store, 'waiting', FP(1));
+    const { findings } = await reviewsPrecheck(r.ctx);
+    assert.equal(findings[0]?.values['last_reviewed_sha'], 'none');
+    const r2 = rig({ notes: 2 });
+    r2.state.mergeBases[SHA_A] = SHA_A;
+    r2.store.handled.mark('reviews', lastReviewedKey(REF), SHA_A);
+    watch(r2.store, 'waiting', FP(1));
+    assert.equal((await reviewsPrecheck(r2.ctx)).findings[0]?.values['last_reviewed_sha'], SHA_A);
+  });
+
+  it('keeps the approval item when the recheck of these comments was already created', async () => {
+    const r = rig({ notes: 2 });
+    r.store.handled.mark('reviews', lastReviewedKey(REF), SHA_A);
+    const item = r.store.tasks.create({
+      job: 'reviews',
+      ref: REF,
+      name: 'Ready for your approval: ion!5',
+      created_by: 'job',
+      status: 'needs feedback',
+    });
+    r.store.handled.mark('reviews', resultItemKey(REF), `${item.handle} ${SHA_A} live`);
+    watch(r.store, 'ready', FP(1));
+    r.store.handled.mark('reviews', `seen:${commentsSeenKey(REF)}`, `live ${SHA_A}:comments:${FP(2)}`);
+    assert.deepEqual((await reviewsPrecheck(r.ctx)).findings, []);
+    assert.equal(r.store.tasks.get(item.handle).status, 'needs feedback');
+    assert.equal(readCommentWatch(r.store, REF)?.fingerprint, FP(2));
+  });
+
+  it('watches from the new comments after a failed recheck was closed, and does not fetch while it is open', async () => {
+    const r = rig({ notes: 2 });
+    r.store.handled.mark('reviews', lastReviewedKey(REF), SHA_A);
+    watch(r.store, 'waiting', FP(1));
+    const first = applyFindings(r.store, r.ctx.job, r.ctx.repos, (await reviewsPrecheck(r.ctx)).findings);
+    const handle = first.recorded[0]!.task.handle;
+    r.store.tasks.markInProgress(handle);
+    r.store.tasks.escalate(handle, 'The run failed');
+    const calls = (): number => r.fake.calls.filter((c) => c.path.endsWith('/discussions')).length;
+    const before = calls();
+    assert.deepEqual((await reviewsPrecheck(r.ctx)).findings, []);
+    assert.equal(calls(), before);
+    r.store.tasks.close(handle, 'done-auto');
+    assert.deepEqual((await reviewsPrecheck(r.ctx)).findings, []);
+    assert.equal(readCommentWatch(r.store, REF)?.fingerprint, FP(2));
+    const after = calls();
+    assert.deepEqual((await reviewsPrecheck(r.ctx)).findings, []);
+    assert.equal(calls(), after + 1);
+    r.state.notes[5]?.push({ id: 3 });
+    assert.equal((await reviewsPrecheck(r.ctx)).findings.length, 1);
   });
 });

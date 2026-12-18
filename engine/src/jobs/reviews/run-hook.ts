@@ -44,6 +44,7 @@ const VERDICTS: Readonly<Record<string, Verdict>> = {
   superseded: 'superseded',
 };
 const BASH_TIMEOUT_MS = '1200000';
+const DIFF_SCRIPT = 'review_diff.py';
 const COMMAND_INDENT = '       ';
 
 function mrTitle(taskName: string): string {
@@ -117,7 +118,9 @@ export function reviewsRunHook(deps: ReviewsHookDeps): JobRunHook {
             : {}),
           promptValues: {
             ...(taskValues['review_scope'] === undefined ? { review_scope: 'full' } : {}),
-            review_commands: lines.map((l) => `${COMMAND_INDENT}${l}`).join('\n'),
+            review_commands: (scope === 'comments' ? lines.filter((l) => l.includes(DIFF_SCRIPT)) : lines)
+              .map((l) => `${COMMAND_INDENT}${l}`)
+              .join('\n'),
           },
           pathDirs: found.pathDirs,
           env: { BASH_MAX_TIMEOUT_MS: BASH_TIMEOUT_MS },

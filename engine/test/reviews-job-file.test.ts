@@ -6,7 +6,7 @@ import { parseJobFile } from '../src/jobs/job-file.js';
 import { allowedPlaceholders, jobDefinition } from '../src/jobs/registry.js';
 import { renderPrompt } from '../src/jobs/template.js';
 import { expandCommandLines, SAFE_TOKEN } from '../src/permissions/command-lines.js';
-import { REPO_ROOT, REVIEWS_JOB_FILE, loadReviewsJob } from './support/reviews.js';
+import { REPO_ROOT, REVIEWS_JOB_FILE, loadShippedReviewsJob } from './support/reviews.js';
 import { restoreRoot } from './support/temp-root.js';
 
 afterEach(restoreRoot);
@@ -30,14 +30,14 @@ describe('the shipped reviews job file', () => {
   });
 
   it('uses only placeholders the reviews job allows', () => {
-    const job = loadReviewsJob();
+    const job = loadShippedReviewsJob();
     const allowed = allowedPlaceholders(jobDefinition('reviews'));
     for (const name of job.placeholders) assert.ok(allowed.has(name), name);
     assert.ok(!job.placeholders.includes('job_dir'));
   });
 
   it('renders the prompt with the commands, the actions and the verdict lines', () => {
-    const job = loadReviewsJob();
+    const job = loadShippedReviewsJob();
     const prompt = renderPrompt({
       job,
       taskName: 'Review ion!5, x',
@@ -62,7 +62,7 @@ describe('the shipped reviews job file', () => {
       'Verdict: ready for approval',
       "Verdict: waiting on other reviewers' comments",
       'Judge the other reviewers',
-      'This run\'s scope is "full"',
+      'If the scope is comments',
       'python3 /s/scripts/review_diff.py',
       `high ${'b'.repeat(40)}...HEAD`,
     ])
